@@ -1,0 +1,80 @@
+# HunterSop — 猎头 AI 工作流
+
+一套给猎头用的 AI 招聘工作流：**轻量主控 + 专用 Skill 组合 + 案件档案（Case Memory）**。
+
+不是"一个大智能体端到端"，也不是"散装 Skill 手动拼接"——主控只做编排与验收，内容生产交给专用 Skill，状态通过一份随单走的 Markdown 档案传递。
+
+## 架构
+
+```
+主控 recruiting-orchestrator（读档案 → 判断阶段 → 路由 → Eval → 写回）
+  ├─ ① 岗位分析 + ② 搜索     → job-card-builder
+  ├─ ③ 人岗匹配              → match-scorer（+ candidate-profile / resume-diagnosis-scorer）
+  ├─ ④ 复试辅导 + 沟通纪要    → interview-prep / comm-note-structurer
+  ├─ ⑤ 推荐报告              → hunter-recommendation-report
+  └─ ⑥ 跟进 + ⑦ 复盘        → 案件档案表格 + prompt
+```
+
+## Skill 一览
+
+| Skill | 阶段 | 说明 |
+|:--|:--|:--|
+| `recruiting-orchestrator` | 全程 | 主控：读档案 → 判断阶段 → 路由 → Eval → 写回 |
+| `job-card-builder` | ①+② | JD → 岗位卡 + 搜索式（关键词/筛选器/公司定向/渠道优先级） |
+| `match-scorer` | ③ | 简历 vs 岗位卡，5 维定性结论 + 风险疑点 + 录用建议 |
+| `interview-prep` | ④ | 复试辅导：定制问题 + 露怯点 + 改进口径 |
+| `comm-note-structurer` | ④ | 沟通 → 动机/薪资/到岗/顾虑 4 字段 + 原话摘录 |
+| `hunter-recommendation-report` | ⑤ | 7 模块推荐报告 docx（待核实标红） |
+
+## 安装
+
+**Claude Code**（其他客户端放对应 skills 目录）：
+
+```bash
+git clone git@github.com:negrouzhou-commits/HunterSop.git
+mkdir -p ~/.claude/skills
+cp -R HunterSop/skills/. ~/.claude/skills/
+```
+
+**依赖**（需另行安装，不在本仓库）：
+
+- `candidate-profile` — 简历结构化
+- `resume-diagnosis-scorer` — 简历质量诊断
+
+**运行环境**：`hunter-recommendation-report` 的 docx 渲染依赖 `python3` + `python-docx`。
+
+## 使用
+
+```
+开始新案件                      # 主控复制案件档案模板建新档案
+继续 [客户] [岗位] 案件          # 主控读档案、判断阶段、路由到对应 skill
+```
+
+每个 skill 的产出都写回案件档案（`案件档案_*.md`），skill 之间靠档案传状态，不重复问背景。人工决策点（沟通、录用、谈薪）保留人工，AI 只给弹药。
+
+## 目录结构
+
+```
+HunterSop/
+├── README.md
+├── LICENSE
+├── 案件档案模板.md
+├── 猎头AI工作流SOP-落地版.md
+└── skills/
+    ├── recruiting-orchestrator/
+    ├── job-card-builder/
+    ├── match-scorer/
+    ├── interview-prep/
+    ├── comm-note-structurer/
+    └── hunter-recommendation-report/
+```
+
+## 合规红线
+
+- 不批量爬取 BOSS/猎聘/脉脉/领英非公开信息。
+- 不让 Agent 全自动代聊、代投，人工最终决策留痕。
+- 候选人简历不传境外 LLM API。
+
+## License
+
+[MIT](LICENSE)
