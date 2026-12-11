@@ -7,10 +7,10 @@
 
 | 模块 | 内容来源 |
 |:--|:--|
-| 1 基本信息 | `candidate-profile` 档案（个人概况/求职意向/联系方式） |
-| 2 教育经历 | `candidate-profile` 档案（education） |
-| 3 工作经历（含汇总表） | `candidate-profile` 档案（experience） |
-| 4 项目经历 | `candidate-profile` 档案（projects） |
+| 1 基本信息 | 候选人结构化档案（个人概况/求职意向/联系方式） |
+| 2 教育经历 | 候选人结构化档案（education） |
+| 3 工作经历（含汇总表） | 候选人结构化档案（experience） |
+| 4 项目经历 | 候选人结构化档案（projects） |
 | 5 个人总结 | `match-scorer` 核心亮点 + 5 维结论 → 反用成「面向客户的卖点」 |
 | 6 待核实事项 | `match-scorer` 风险疑点 + 简历「待核实」字段 + 沟通纪要待核实项 |
 | 7 匹配度小结 | `match-scorer` 5 维结论 + 录用建议 → 匹配/加分/待确认三段 |

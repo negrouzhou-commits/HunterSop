@@ -21,7 +21,7 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 |:--|:--|:--|
 | 无档案 / 用户说「开始新案件」 | 启动 | 复制 `references/case-memory-template.md` 建新档案 |
 | 有客户与岗位，缺岗位卡 | ① 岗位分析 | `job-card-builder` |
-| 有岗位卡，缺候选池 | ③ 人岗匹配 | `candidate-profile` + `resume-diagnosis-scorer` + `match-scorer` |
+| 有岗位卡，缺候选池 | ③ 人岗匹配 | `match-scorer` |
 | 有候选池，候选人要复试 | ④ 复试辅导 | `interview-prep` |
 | 有沟通记录，缺沟通纪要 | ④ 沟通纪要 | `comm-note-structurer` |
 | 决定推荐 | ⑤ 推荐报告 | `hunter-recommendation-report` |

@@ -36,12 +36,9 @@ mkdir -p ~/.claude/skills
 cp -R HunterSop/skills/. ~/.claude/skills/
 ```
 
-**依赖**（需另行安装，不在本仓库）：
+**运行环境**：`hunter-recommendation-report` 的 docx 渲染依赖 `python3` + `python-docx`；简历为 PDF 时需 `pypdf`（或平台自带读文件）。
 
-- `candidate-profile` — 简历结构化
-- `resume-diagnosis-scorer` — 简历质量诊断
-
-**运行环境**：`hunter-recommendation-report` 的 docx 渲染依赖 `python3` + `python-docx`。
+> 本工作流自包含（6 个 skill 覆盖全流程），无硬性外部 skill 依赖。`candidate-profile`、`resume-diagnosis-scorer` 为可选增强，非必需。
 
 ## 使用
 
