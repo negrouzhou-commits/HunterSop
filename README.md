@@ -53,18 +53,27 @@ cp -R HunterSop/skills/. ~/.claude/skills/
 
 ```
 HunterSop/
-├── README.md
+├── README.md                 # 工作流说明（本文件）
+├── README-Hunter-Capture.md  # Hunter Capture 工具说明
 ├── LICENSE
 ├── 案件档案模板.md
 ├── 猎头AI工作流SOP-落地版.md
-└── skills/
-    ├── recruiting-orchestrator/
-    ├── job-card-builder/
-    ├── match-scorer/
-    ├── interview-prep/
-    ├── comm-note-structurer/
-    └── hunter-recommendation-report/
+├── skills/                   # 6 个 Skill 定义（复制到 ~/.claude/skills/ 使用）
+│   ├── recruiting-orchestrator/
+│   ├── job-card-builder/
+│   ├── match-scorer/
+│   ├── interview-prep/
+│   ├── comm-note-structurer/
+│   └── hunter-recommendation-report/
+├── extension/                # Chrome MV3 插件（抓取当前页正文）
+├── server/                   # 本地服务（Claude 结构化 → candidates/*.md）
+├── scripts/                  # 安装/卸载后台服务等脚本
+├── Hunter-Windows/           # Windows 分发版（含 install.bat）
+├── setup.sh / start.sh       # 一键安装 / 启动
+└── candidates/               # 档案输出目录（仅 .gitkeep 占位，产出不入库）
 ```
+
+> Hunter Capture 工具（插件 → 服务 → Claude → MD）的安装与使用见 `README-Hunter-Capture.md`。
 
 ## 合规红线
 
