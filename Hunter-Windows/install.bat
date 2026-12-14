@@ -42,8 +42,9 @@ echo.
 echo [3/4] 配置 API Key...
 if not exist "server\.env" (
   copy "server\.env.example" "server\.env" >nul
-  echo 即将打开配置文件：把 ANTHROPIC_AUTH_TOKEN= 后面替换成你的 key，
+  echo 即将打开配置文件：把 OPENAI_API_KEY= 后面替换成你的 key，
   echo 保存并关闭记事本后，安装会自动继续。
+  echo （装好后也可随时用浏览器打开 http://127.0.0.1:8765/ 改配置）
   echo.
   notepad "server\.env"
 ) else (

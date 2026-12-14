@@ -2,11 +2,16 @@
 """
 Hunter Capture — 本地抓取服务
 
-接收浏览器插件发来的页面 Markdown，调用 Claude 做结构化抽取，
-保存为候选人档案 Markdown 文件。
+接收浏览器插件发来的页面 Markdown，调用 OpenAI 兼容的 LLM（DeepSeek / 豆包方舟 /
+千问百炼 / 自定义）做结构化抽取，保存为候选人档案 Markdown 文件。
+
+未配置 API Key 时（模式 B）：不调用 LLM，改为保存原文 + 生成「待结构化提示包」，
+供用户拿到自己的豆包/千问/WorkBuddy 里手动结构化。
 
 用法：
     python3 server.py
+配置：
+    浏览器打开 http://127.0.0.1:8765/ 即可选择提供商并填写 Key。
 """
 
 import json
@@ -14,11 +19,12 @@ import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import List, Optional, Union, get_args, get_origin
 
-import anthropic
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -28,11 +34,40 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # 配置
 # ---------------------------------------------------------------------------
 
+# 提供商预设（OpenAI 兼容端点）。用户只需选一个 + 填 Key。
+PROVIDERS = {
+    "deepseek": {
+        "label": "DeepSeek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-chat",
+    },
+    "doubao": {
+        "label": "豆包（火山方舟）",
+        "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+        "model": "doubao-pro-32k",
+    },
+    "qianwen": {
+        "label": "千问（阿里百炼）",
+        "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        "model": "qwen-plus",
+    },
+    "custom": {
+        "label": "自定义（OpenAI 兼容）",
+        "base_url": "",
+        "model": "",
+    },
+}
+
+RAW_OUTPUT_DIR = "../candidates"
+
+
 def load_config() -> dict:
     cfg = {
         "host": "127.0.0.1",
         "port": 8765,
-        "model": "claude-opus-5-5",
+        "provider": "deepseek",
+        "base_url": "",   # 为空时用 provider 预设
+        "model": "",      # 为空时用 provider 预设
         "output_dir": "../candidates",
         "max_input_chars": 150000,
         "save_raw": True,
@@ -41,6 +76,8 @@ def load_config() -> dict:
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             cfg.update(json.load(f))
+    global RAW_OUTPUT_DIR
+    RAW_OUTPUT_DIR = cfg.get("output_dir", "../candidates")
     out = cfg["output_dir"]
     if not os.path.isabs(out):
         out = os.path.normpath(os.path.join(BASE_DIR, out))
@@ -68,12 +105,49 @@ def load_env_file() -> None:
 
 load_env_file()
 CONFIG = load_config()
-# 零参构造：读取 ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_BASE_URL
-CLIENT = anthropic.Anthropic()
+
+
+def get_llm_settings() -> tuple:
+    """返回 (base_url, model, api_key)。Key 缺失或 base_url 缺失 → 模式 B（不调 LLM）。"""
+    provider = CONFIG.get("provider") or "deepseek"
+    preset = PROVIDERS.get(provider, {})
+    base_url = (CONFIG.get("base_url") or "").strip() or preset.get("base_url", "")
+    model = (CONFIG.get("model") or "").strip() or preset.get("model", "")
+    api_key = (
+        os.environ.get("OPENAI_API_KEY")
+        or os.environ.get("ANTHROPIC_AUTH_TOKEN")   # 兼容旧 .env
+        or os.environ.get("ANTHROPIC_API_KEY")
+        or ""
+    ).strip()
+    return base_url, model, api_key
+
+
+def save_config(cfg: dict) -> None:
+    """把配置写回 config.json（output_dir 保留相对值，不写本机绝对路径）。"""
+    keys = ("host", "port", "provider", "base_url", "model", "max_input_chars", "save_raw")
+    out = {k: cfg.get(k) for k in keys}
+    out["output_dir"] = RAW_OUTPUT_DIR
+    path = os.path.join(BASE_DIR, "config.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=2)
+
+
+def set_env_key(api_key: str) -> None:
+    """把 Key 写入 server/.env（只增改 OPENAI_API_KEY 行，不动其它变量）。"""
+    path = os.path.join(BASE_DIR, ".env")
+    lines = []
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    lines = [ln for ln in lines if not ln.strip().startswith("OPENAI_API_KEY=")]
+    lines.append(f"OPENAI_API_KEY={api_key}")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.environ["OPENAI_API_KEY"] = api_key
 
 
 # ---------------------------------------------------------------------------
-# 结构化输出 Schema（Claude 按此返回 JSON）
+# 结构化输出 Schema
 # ---------------------------------------------------------------------------
 
 def _is_str_field(ann) -> bool:
@@ -186,10 +260,24 @@ SYSTEM_PROMPT = (
     "14. 非 candidate 页面：把职位/公司的关键信息填入相应字段（如 job 的 title/company），并在 summary 中概括。"
 )
 
+# 输出约束：要求模型只回 JSON 对象，并给出字段结构（json_object 模式需要提示词里出现 json）
+_SCHEMA_JSON = json.dumps(CandidateProfile.model_json_schema(), ensure_ascii=False)
+JSON_OUTPUT_INSTRUCTION = (
+    "\n\n输出要求：只输出一个 JSON 对象，不要用 markdown 代码块包裹，不要输出任何解释或额外文字。"
+    "字段结构如下（缺失字段用空字符串或空数组，严禁编造）：\n" + _SCHEMA_JSON
+)
+
 
 # ---------------------------------------------------------------------------
-# 调用 Claude 结构化
+# 调用 LLM 结构化
 # ---------------------------------------------------------------------------
+
+class LLMError(RuntimeError):
+    """带类型的 LLM 调用错误，kind ∈ auth|rate|connection|error。"""
+    def __init__(self, message: str, kind: str = "error"):
+        super().__init__(message)
+        self.kind = kind
+
 
 def strip_fences(text: str) -> str:
     t = text.strip()
@@ -239,27 +327,66 @@ def clean_markdown(md: str) -> str:
     return "\n".join(out).strip()
 
 
+def _chat_completion(messages: list, max_tokens: int = 16000) -> str:
+    """调用 OpenAI 兼容 /chat/completions，返回 assistant 文本；失败抛 LLMError。"""
+    base_url, model, api_key = get_llm_settings()
+    url = base_url.rstrip("/") + "/chat/completions"
+    body = json.dumps({
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+    }, ensure_ascii=False).encode("utf-8")
+
+    req = urllib.request.Request(url, data=body, method="POST")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("Authorization", f"Bearer {api_key}")
+
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            pass
+        if e.code == 401:
+            raise LLMError("API Key 无效或未授权（401）。请到 http://127.0.0.1:8765/ 重新配置。", "auth")
+        if e.code == 429:
+            raise LLMError("LLM 请求被限流（429），请稍后重试。", "rate")
+        raise LLMError(f"LLM API 错误 {e.code}：{detail}", "error")
+    except urllib.error.URLError as e:
+        raise LLMError(f"无法连接 LLM 服务：{getattr(e, 'reason', e)}", "connection")
+    except TimeoutError:
+        raise LLMError("LLM 请求超时", "connection")
+
+    try:
+        text = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise LLMError("LLM 返回格式异常", "error")
+    return (text or "").strip()
+
+
 def structure(markdown: str, max_retries: int = 3) -> CandidateProfile:
-    """调用模型结构化；中转接口输出偶发不稳定，解析失败时自动重试。"""
+    """调用 LLM 结构化；中转接口输出偶发不稳定，解析失败时自动重试。"""
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT + JSON_OUTPUT_INSTRUCTION},
+        {"role": "user", "content": markdown},
+    ]
     last_err = None
     for attempt in range(max_retries):
-        resp = CLIENT.messages.create(
-            model=CONFIG["model"],
-            max_tokens=16000,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": markdown}],
-            output_config={
-                "format": {
-                    "type": "json_schema",
-                    "schema": CandidateProfile.model_json_schema(),
-                }
-            },
-        )
-        if getattr(resp, "stop_reason", None) == "refusal":
-            raise RuntimeError("模型出于安全原因拒绝了该请求")
-        text = next((b.text for b in resp.content if b.type == "text"), "")
-        if not text.strip():
-            last_err = RuntimeError(f"模型未返回内容（第 {attempt + 1} 次）")
+        try:
+            text = _chat_completion(messages)
+        except LLMError as e:
+            if e.kind in ("auth", "rate"):  # 不可重试的错误，直接抛
+                raise
+            last_err = e
+            time.sleep(1.5)
+            continue
+        if not text:
+            last_err = LLMError("LLM 未返回内容", "error")
             time.sleep(1.5)
             continue
         try:
@@ -268,7 +395,7 @@ def structure(markdown: str, max_retries: int = 3) -> CandidateProfile:
             last_err = e
             time.sleep(1.5)
             continue
-    raise RuntimeError(f"结构化失败（已重试 {max_retries} 次）: {last_err}")
+    raise LLMError(f"结构化失败（已重试 {max_retries} 次）：{last_err}", "error")
 
 
 # ---------------------------------------------------------------------------
@@ -421,8 +548,104 @@ def save_file(content: str, filename: str) -> str:
 # HTTP 服务
 # ---------------------------------------------------------------------------
 
+CONFIG_HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunter Capture · 配置</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 520px; margin: 40px auto; padding: 0 20px; line-height: 1.6; }
+  h1 { font-size: 20px; }
+  p.desc { color: #888; font-size: 13px; }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  select, input { width: 100%; padding: 9px 10px; font-size: 14px; border: 1px solid #999; border-radius: 6px; box-sizing: border-box; background: transparent; }
+  button { margin-top: 18px; padding: 10px 20px; font-size: 15px; border: none; border-radius: 6px; background: #1a7f37; color: #fff; cursor: pointer; }
+  #msg { margin-top: 12px; font-weight: 600; }
+  .hint { color: #888; font-size: 12px; margin-top: 2px; }
+  .ok { color: #1a7f37; } .err { color: #cf222e; }
+</style>
+</head>
+<body>
+<h1>Hunter Capture · 模型配置</h1>
+<p class="desc">配好 Key 后，抓取会自动结构化；不配也能用，会保存「原文 + 待结构化提示包」。</p>
+
+<label>模型提供商</label>
+<select id="provider">
+  <option value="deepseek">DeepSeek</option>
+  <option value="doubao">豆包（火山方舟）</option>
+  <option value="qianwen">千问（阿里百炼）</option>
+  <option value="custom">自定义（OpenAI 兼容）</option>
+</select>
+
+<div id="customBox" style="display:none">
+  <label>Base URL</label>
+  <input id="base_url" placeholder="https://api.example.com/v1">
+  <label>模型名</label>
+  <input id="model" placeholder="如 deepseek-chat / gpt-4o-mini">
+</div>
+
+<label>API Key</label>
+<input id="api_key" type="password" placeholder="sk-..." autocomplete="off">
+<div class="hint">留空表示不修改已保存的 Key</div>
+
+<button id="save">保存</button>
+<div id="msg"></div>
+
+<script>
+const provider = document.getElementById('provider');
+const customBox = document.getElementById('customBox');
+const baseUrl = document.getElementById('base_url');
+const model = document.getElementById('model');
+const apiKey = document.getElementById('api_key');
+const msg = document.getElementById('msg');
+
+function toggleCustom() {
+  customBox.style.display = provider.value === 'custom' ? 'block' : 'none';
+}
+provider.addEventListener('change', toggleCustom);
+
+async function load() {
+  try {
+    const r = await fetch('/api/config');
+    const c = await r.json();
+    provider.value = c.provider || 'deepseek';
+    baseUrl.value = c.base_url || '';
+    model.value = c.model || '';
+    apiKey.placeholder = c.has_key ? '已配置（留空则不修改）' : 'sk-...';
+    toggleCustom();
+  } catch (e) { msg.textContent = '读取配置失败：' + e.message; msg.className = 'err'; }
+}
+
+document.getElementById('save').addEventListener('click', async () => {
+  msg.textContent = '保存中…'; msg.className = '';
+  try {
+    const r = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: provider.value,
+        base_url: baseUrl.value.trim(),
+        model: model.value.trim(),
+        api_key: apiKey.value.trim(),
+      }),
+    });
+    const c = await r.json();
+    if (c.ok) { msg.textContent = '已保存 ✓'; msg.className = 'ok'; apiKey.value = ''; load(); }
+    else { msg.textContent = c.error || '保存失败'; msg.className = 'err'; }
+  } catch (e) { msg.textContent = '保存失败：' + e.message; msg.className = 'err'; }
+});
+
+load();
+</script>
+</body>
+</html>
+"""
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "HunterCapture/1.0"
+    server_version = "HunterCapture/2.0"
 
     def _send_json(self, obj: dict, status: int = 200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -436,6 +659,18 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass  # 客户端提前断开（文件已保存），忽略
 
+    def _send_html(self, html: str):
+        body = html.encode("utf-8")
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -443,13 +678,35 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
         self.end_headers()
 
+    def _config_view(self) -> dict:
+        _, model, api_key = get_llm_settings()
+        return {
+            "provider": CONFIG.get("provider", "deepseek"),
+            "base_url": CONFIG.get("base_url", ""),
+            "model": CONFIG.get("model", ""),
+            "effective_model": model,
+            "has_key": bool(api_key),
+        }
+
     def do_GET(self):
         if self.path == "/health":
-            self._send_json({"ok": True, "model": CONFIG["model"], "output_dir": CONFIG["output_dir"]})
-        else:
-            self._send_json({"error": "not found"}, 404)
+            _, model, api_key = get_llm_settings()
+            return self._send_json({
+                "ok": True,
+                "provider": CONFIG.get("provider"),
+                "model": model,
+                "has_key": bool(api_key),
+                "output_dir": CONFIG["output_dir"],
+            })
+        if self.path == "/api/config":
+            return self._send_json(self._config_view())
+        if self.path in ("/", "/config"):
+            return self._send_html(CONFIG_HTML)
+        return self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if self.path == "/api/config":
+            return self._handle_config_save()
         if self.path != "/capture":
             return self._send_json({"error": "not found"}, 404)
 
@@ -470,20 +727,28 @@ class Handler(BaseHTTPRequestHandler):
         raw_markdown = markdown[:max_chars]
         cleaned = clean_markdown(raw_markdown)
 
+        base_url, model, api_key = get_llm_settings()
+        if not api_key or not base_url:
+            # 模式 B：未配置 Key → 存原文 + 待结构化提示包，不调 LLM
+            raw_path = self._save_raw(payload, raw_markdown)
+            prompt_path = self._save_prompt_package(payload, cleaned, raw_path)
+            print(f"[Hunter] 未配置 Key，仅存原文 {os.path.basename(raw_path)}")
+            return self._send_json({
+                "ok": True,
+                "mode": "raw",
+                "message": "未配置 API Key，已保存原文与「待结构化提示包」",
+                "raw_path": raw_path,
+                "prompt_path": prompt_path,
+                "filename": os.path.basename(prompt_path),
+                "truncated": truncated,
+            })
+
         try:
             profile = structure(cleaned)
-        except anthropic.AuthenticationError:
-            raw_path = self._save_raw(payload, markdown)
-            return self._send_json(
-                {"error": f"Claude 认证失败：未找到 API 凭据。请设置 ANTHROPIC_API_KEY 后重试。原始内容已暂存：{raw_path}"},
-                500,
-            )
-        except anthropic.RateLimitError:
-            return self._send_json({"error": "Claude 请求被限流，请稍后重试"}, 429)
-        except anthropic.APIStatusError as e:
-            return self._send_json({"error": f"Claude API 错误 {e.status_code}: {e.message}"}, 502)
-        except anthropic.APIConnectionError:
-            return self._send_json({"error": "无法连接 Claude API，请检查网络"}, 502)
+        except LLMError as e:
+            raw_path = self._save_raw(payload, raw_markdown)
+            status = {"auth": 401, "rate": 429, "connection": 502}.get(e.kind, 500)
+            return self._send_json({"error": str(e), "raw_path": raw_path}, status)
         except Exception as e:  # noqa: BLE001
             return self._send_json({"error": f"结构化失败: {e}"}, 500)
 
@@ -496,12 +761,37 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[Hunter] 已保存 {filename}  ({profile.page_type})")
         return self._send_json({
             "ok": True,
+            "mode": "structured",
             "filename": filename,
             "path": path,
             "name": profile.name,
             "page_type": profile.page_type,
             "truncated": truncated,
         })
+
+    def _handle_config_save(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return self._send_json({"error": "无法解析请求 JSON"}, 400)
+
+        provider = (data.get("provider") or "").strip() or "deepseek"
+        if provider not in PROVIDERS:
+            provider = "custom"
+        base_url = (data.get("base_url") or "").strip()
+        model = (data.get("model") or "").strip()
+        api_key = (data.get("api_key") or "").strip()
+
+        CONFIG["provider"] = provider
+        CONFIG["base_url"] = base_url
+        CONFIG["model"] = model
+        save_config(CONFIG)
+        if api_key:
+            set_env_key(api_key)
+
+        print(f"[Hunter] 配置已更新 provider={provider} model={model or '(预设)'} key={'已设置' if api_key else '未改'}")
+        return self._send_json({"ok": True, **self._config_view()})
 
     def _save_raw(self, payload: dict, markdown: str) -> str:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -512,6 +802,51 @@ class Handler(BaseHTTPRequestHandler):
         path = os.path.join(raw_dir, filename)
         with open(path, "w", encoding="utf-8") as f:
             f.write(f"<!-- 原始抓取 -->\n\nURL: {payload.get('url', '')}\n\n{markdown}\n")
+        return path
+
+    def _save_prompt_package(self, payload: dict, cleaned: str, raw_path: str) -> str:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        title = sanitize_filename(payload.get("title") or "page")[:40]
+        raw_dir = os.path.join(CONFIG["output_dir"], "_raw")
+        os.makedirs(raw_dir, exist_ok=True)
+        filename = f"{ts}_{title}_待结构化.md"
+        path = os.path.join(raw_dir, filename)
+        out_name = os.path.splitext(os.path.basename(raw_path))[0] + "-结构化.md"
+        out_path = os.path.join(CONFIG["output_dir"], out_name)
+        chat_instruction = (
+            "请把「--- 原文 ---」之后的内容，整理成一份候选人结构化档案，用 Markdown 输出，格式如下：\n\n"
+            "# 姓名 — 当前职位\n"
+            "## 摘要\n"
+            "## 求职意向（如有）\n"
+            "## 自我评价（如有）\n"
+            "## 工作经历（公司/职位/起止时间 + 业绩要点，按时间倒序）\n"
+            "## 项目经历（如有）\n"
+            "## 教育背景\n"
+            "## 技能\n"
+            "## 语言与证书（如有）\n"
+            "## 联系方式（如有）\n\n"
+            "规则：只提取原文真实信息，缺失留空，绝不编造；姓名保留原文写法。"
+        )
+        wb_instruction = (
+            f"读取文件 {raw_path}，把它整理成候选人结构化档案（Markdown），"
+            f"保存为 {out_path}。只提取原文真实信息，缺失留空，不要编造。"
+        )
+        content = (
+            "# 待结构化：候选人原文\n\n"
+            "本次未配置 LLM Key，只保存了原文。两种方式把它变成档案：\n\n"
+            "## 方式一：粘贴到任意 AI 聊天窗（豆包 / 千问 / WorkBuddy 都行）\n\n"
+            "复制下面「--- 原文 ---」整段，粘贴发送即可（指令已含输出格式）。\n\n"
+            + chat_instruction
+            + "\n\n--- 原文 ---\n\n"
+            + cleaned
+            + "\n\n"
+            "## 方式二：让 WorkBuddy 直接读文件（省去复制粘贴）\n\n"
+            "把下面这句话发给 WorkBuddy：\n\n"
+            + wb_instruction
+            + "\n"
+        )
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
         return path
 
     def log_message(self, fmt, *args):  # 记录请求，便于排查
@@ -533,8 +868,11 @@ def main():
     host = CONFIG["host"]
     port = int(CONFIG["port"])
     httpd = ThreadingHTTPServer((host, port), Handler)
+    base_url, model, api_key = get_llm_settings()
+    key_status = "已配置" if api_key else "未配置（仅存原文）"
     print(f"[Hunter] 服务已启动  http://{host}:{port}")
-    print(f"[Hunter] 模型: {CONFIG['model']}   输出目录: {CONFIG['output_dir']}")
+    print(f"[Hunter] 模型: {model}   Key: {key_status}   输出目录: {CONFIG['output_dir']}")
+    print(f"[Hunter] 配置页面: http://{host}:{port}/")
     print("[Hunter] 等待浏览器插件抓取… (Ctrl+C 退出)")
     try:
         httpd.serve_forever()

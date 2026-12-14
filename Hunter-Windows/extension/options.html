@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunter Capture · 设置</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 520px; margin: 40px auto; padding: 0 20px; line-height: 1.6; }
+  h1 { font-size: 20px; }
+  p.desc { color: #888; font-size: 13px; }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  select, input { width: 100%; padding: 9px 10px; font-size: 14px; border: 1px solid #999; border-radius: 6px; box-sizing: border-box; background: transparent; }
+  button { margin-top: 18px; padding: 10px 20px; font-size: 15px; border: none; border-radius: 6px; background: #1a7f37; color: #fff; cursor: pointer; }
+  #msg { margin-top: 12px; font-weight: 600; }
+  .hint { color: #888; font-size: 12px; margin-top: 2px; }
+  .ok { color: #1a7f37; } .err { color: #cf222e; }
+</style>
+</head>
+<body>
+<h1>Hunter Capture · 设置</h1>
+<p class="desc">填了自己的 Key，点图标会自动结构化；不填 Key 也能用——会生成一段指令，复制到豆包 / 千问 / WorkBuddy 即可。</p>
+
+<label>模型提供商</label>
+<select id="provider">
+  <option value="deepseek">DeepSeek</option>
+  <option value="doubao">豆包（火山方舟）</option>
+  <option value="qianwen">千问（阿里百炼）</option>
+  <option value="custom">自定义（OpenAI 兼容）</option>
+</select>
+
+<div id="customBox" style="display:none">
+  <label>Base URL</label>
+  <input id="base_url" placeholder="https://api.example.com/v1">
+  <label>模型名</label>
+  <input id="model" placeholder="如 deepseek-chat / gpt-4o-mini">
+</div>
+
+<label>API Key</label>
+<input id="api_key" type="password" placeholder="sk-..." autocomplete="off">
+<div class="hint">留空表示不修改已保存的 Key（要清除 Key 就清空这里再保存）</div>
+
+<button id="save">保存</button>
+<div id="msg"></div>
+
+<script src="options.js"></script>
+</body>
+</html>

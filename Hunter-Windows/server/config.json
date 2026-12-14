@@ -1,7 +1,9 @@
 {
   "host": "127.0.0.1",
   "port": 8765,
-  "model": "claude-opus-5-5",
+  "provider": "deepseek",
+  "base_url": "",
+  "model": "",
   "output_dir": "../candidates",
   "max_input_chars": 150000,
   "save_raw": true
