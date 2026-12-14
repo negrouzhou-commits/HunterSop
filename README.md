@@ -4,6 +4,17 @@
 
 不是"一个大智能体端到端"，也不是"散装 Skill 手动拼接"——主控只做编排与验收，内容生产交给专用 Skill，状态通过一份随单走的 Markdown 档案传递。
 
+## Hunter Capture 插件（一键抓候选人）
+
+把候选人网页一键抓成结构化档案。纯浏览器插件，**无需安装 Python / 服务 / 终端**。
+
+- **安装（唯一一步）**：Chrome 打开 `chrome://extensions` → 右上角「开发者模式」→「加载已解压的扩展程序」→ 选本仓库的 `extension/` 文件夹。
+- **使用**：
+  - 有 Key：右键图标 → 「选项」填 Key → 打开候选人页 → 点图标 → 自动结构化 → 复制 / 下载 `.md`
+  - 没 Key：点图标 → 自动复制「指令 + 原文」→ 粘贴到豆包 / 千问 / WorkBuddy
+
+完整说明见 [`README-Hunter-Capture.md`](README-Hunter-Capture.md)。
+
 ## 架构
 
 ```
@@ -26,7 +37,7 @@
 | `comm-note-structurer` | ④ | 沟通 → 动机/薪资/到岗/顾虑 4 字段 + 原话摘录 |
 | `hunter-recommendation-report` | ⑤ | 7 模块推荐报告 docx（待核实标红） |
 
-## 安装
+## 安装 Skill 工作流
 
 **Claude Code**（其他客户端放对应 skills 目录）：
 
@@ -73,7 +84,7 @@ HunterSop/
 └── candidates/               # 档案输出目录（仅 .gitkeep 占位，产出不入库）
 ```
 
-> Hunter Capture 工具（插件 → 服务 → Claude → MD）的安装与使用见 `README-Hunter-Capture.md`。
+> Hunter Capture 插件：点图标 → 结构化（有 Key 调 LLM / 无 Key 复制给 AI）→ 复制 / 下载。详见 `README-Hunter-Capture.md`。`server/` 是可选的高级版（自动存 `candidates/`）。
 
 ## 合规红线
 
