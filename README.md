@@ -14,6 +14,7 @@
 | 给一份 JD | ① 岗位分析 | `job-card-builder` | 岗位卡 + 搜索式 |
 | 抓候选人简历 | ② 寻访 | Hunter Capture 插件 | 结构化候选人档案 |
 | 「匹配这个人」 | ③ 人岗匹配 | `match-scorer` | 候选池：5 维打分 + 风险疑点 + 录用建议 |
+| 「写个电话提纲」 | ④ 沟通纪要（前置） | recruiting-orchestrator 的 `references/hunter-interview-outline.md` | 猎头访谈提纲（30 分钟版，独立 .md） |
 | 沟通完发录音/笔记 | ④ 沟通纪要 | `comm-note-structurer` | 动机 / 薪资 / 到岗 / 顾虑 |
 | 「候选人要复试」 | ④ 复试辅导 | `interview-prep` | 复试辅导 brief |
 | 「出推荐报告」 | ⑤ 推荐 | `hunter-recommendation-report` | 7 模块推荐报告 docx |
@@ -56,6 +57,7 @@
 | `match-scorer` | ③ | 简历 vs 岗位卡，5 维定性结论 + 风险疑点 + 录用建议 |
 | `interview-prep` | ④ | 复试辅导：定制问题 + 露怯点 + 改进口径 |
 | `comm-note-structurer` | ④ | 沟通 → 动机/薪资/到岗/顾虑 4 字段 + 原话摘录 |
+| ↳ `hunter-interview-outline` | ④ 前置 | 猎头访谈提纲模板（recruiting-orchestrator/references）：30 分钟骨架 + 三道核验题 + 十条越界清单 |
 | `hunter-recommendation-report` | ⑤ | 7 模块推荐报告 docx（待核实标红） |
 
 ## 安装 Skill 工作流

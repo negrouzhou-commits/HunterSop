@@ -1,6 +1,6 @@
 ---
 name: recruiting-orchestrator
-description: 猎头招聘流程主控 skill。负责「读案件档案 → 判断阶段 → 路由到对应 skill → Eval 验收 → 写回档案」的四步门禁，串联六阶段 SOP 的专用 skill。本身不生产内容，只做编排。当用户要"开始新案件""继续 [客户] [岗位] 案件""这个案件到哪一步了""下一步做什么""走招聘流程"时使用。
+description: 猎头招聘流程主控 skill。负责「读案件档案 → 判断阶段 → 路由到对应 skill → Eval 验收 → 写回档案」的四步门禁，串联六阶段 SOP 的专用 skill。本身不生产内容，只做编排。当用户要"开始新案件""继续 [客户] [岗位] 案件""这个案件到哪一步了""下一步做什么""走招聘流程""写访谈提纲""电话沟通提纲""候选人初访提纲"时使用。
 ---
 
 # 招聘流程主控（recruiting-orchestrator）
@@ -23,6 +23,7 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 | 有客户与岗位，缺岗位卡 | ① 岗位分析 | `job-card-builder` |
 | 有岗位卡，缺候选池 | ③ 人岗匹配 | `match-scorer` |
 | 有候选池，候选人要复试 | ④ 复试辅导 | `interview-prep` |
+| 候选池里有人要打电话 / 用户要「提纲」 | ④ 沟通纪要（前置） | 读 `references/hunter-interview-outline.md` 出《访谈提纲》→ 通话后走 `comm-note-structurer` |
 | 有沟通记录，缺沟通纪要 | ④ 沟通纪要 | `comm-note-structurer` |
 | 决定推荐 | ⑤ 推荐报告 | `hunter-recommendation-report` |
 | 面试 / Offer / 入职中 | ⑥ 跟进 | 直接写档案「跟进节点」表格（无需 skill） |
@@ -42,3 +43,5 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 | 文件 | 用途 |
 |:--|:--|
 | `references/case-memory-template.md` | 案件档案模板（开始新案件时复制） |
+| `references/hunter-interview-outline.md` | **猎头访谈提纲模板**（阶段④ 前置：打电话前出 30 分钟提纲，通完回填第 5 节 4 字段） |
+| `references/examples/访谈提纲_江开莉_C19_2026-12-17.md` | 访谈提纲实例（30 分钟版） |
