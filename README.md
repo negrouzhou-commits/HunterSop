@@ -43,6 +43,7 @@
 主控 recruiting-orchestrator（读档案 → 判断阶段 → 路由 → Eval → 写回）
   ├─ ① 岗位分析 + ② 搜索     → job-card-builder
   ├─ ③ 人岗匹配              → match-scorer（+ candidate-profile / resume-diagnosis-scorer）
+  ├─ ④ 沟通纪要（前置）       → 访谈提纲模板（references/hunter-interview-outline.md）
   ├─ ④ 复试辅导 + 沟通纪要    → interview-prep / comm-note-structurer
   ├─ ⑤ 推荐报告              → hunter-recommendation-report
   └─ ⑥ 跟进 + ⑦ 复盘        → 案件档案表格 + prompt
@@ -85,6 +86,10 @@ HunterSop/
 ├── 猎头AI工作流SOP-落地版.md
 ├── skills/                   # 6 个 Skill 定义（复制到 ~/.claude/skills/ 使用）
 │   ├── recruiting-orchestrator/
+│   │   └── references/                # 案件档案模板、猎头访谈提纲模板
+│   │       ├── case-memory-template.md
+│   │       ├── hunter-interview-outline.md   # 猎头访谈提纲模板（阶段④前置）
+│   │       └── examples/访谈提纲_江开莉_C19_2026-12-17.md   # 提纲实例
 │   ├── job-card-builder/
 │   ├── match-scorer/
 │   ├── interview-prep/
