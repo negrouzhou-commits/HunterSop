@@ -119,6 +119,7 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 ## git 提交纪律（2026-12-25 用户确立）
 
 - **skill / 工具代码 / SOP 的改动** → 提交到 **HunterSop 远程仓库**：`git@github.com:negrouzhou-commits/HunterSop.git`（远程名 `sop`，本地路径 `/Users/zachchou/proj/Hunter`，提交时只 add `skills/`、`hunter-cli/`（代码与 README，不含 `hunter-cli/state/`）、`scripts/`、`案件档案模板.md`、`README.md` 等流程资产）。
+- **判断"某文件该不该进 sop"看性质不看现状**：目录在 sop 里缺席 ≠ 不该收（2026-12-25 教训：hunter-cli 因「sop 里没有」被误判为 Hunter 专属，漏提交一晚改动后补收）。工具代码（hlc CLI、lint/校验脚本）、skill、流程模板都属 sop；拿不准就问用户，别自行划界。
 - **案件相关一律不提交任何远程**：`案件/`、`candidates/`、`岗位/`、`客户信息/`、`推荐报告/`、`侯选人简历/` 等业务数据不进 HunterSop（含候选人隐私与业务机密）。
 - 两个远程各司其职：`origin` = Hunter 全量备份（vault 定期自动备份，勿手动提交案件外改动）；`sop` = HunterSop 纯流程资产。手动提交时**只对明确路径 add，禁止 `git add -A`/`git add .`**。
 - skill 仓库根其实是 `~/.dsh/skills/`（用户级）；仓库内 `skills/` 改动要**同步两处**（cp）再提交 sop。
