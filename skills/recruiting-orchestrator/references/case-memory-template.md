@@ -56,6 +56,11 @@
 - 候选人 — 招呼语（简短版）：
 - 发送状态（只备不发 / 已发）：
 
+### 触达漏斗（每轮触达后 append-only，模板见 outreach-playbook/references/funnel-tracker-template.md）
+
+| 时间 | 漏斗段 ①→⑥ 人数 | ①→⑤ 转化率 | 掉段最多 | 弹药改进 |
+|:--|:--|--:|:--|:--|
+
 ## 4. 候选池（阶段③ 输出，append-only，每人一条）
 
 ### C01 — 姓名
