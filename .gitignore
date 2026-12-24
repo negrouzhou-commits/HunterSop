@@ -38,3 +38,8 @@ workbuddy/
 潘通-AI+负责人-匹配诊断与推荐报告.md
 万华冬-AI+负责人-匹配诊断与推荐报告.md
 人岗匹配_页外副驾操作手册.md
+
+# hlc（Hunter Liepin CLI）本地状态与虚拟环境（2026-12-25 收录 hunter-cli 代码时加）
+hunter-cli/.venv/
+hunter-cli/state/
+hunter-cli/tests/__pycache__/

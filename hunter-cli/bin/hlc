@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Hunter Liepin CLI 入口（任意目录可用）
+export PYTHONPATH="/Users/zachchou/proj/Hunter/hunter-cli${PYTHONPATH:+:$PYTHONPATH}"
+exec "/Users/zachchou/proj/Hunter/hunter-cli/.venv/bin/python" -m hlc "$@"

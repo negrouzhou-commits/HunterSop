@@ -1,0 +1,737 @@
+"""人才搜索：导航到搜索页 → 真人式输入关键词 → 双通道取数。
+
+通道 A（优先）：截获页面发出的 JSON 接口响应（接口 URL/结构记录进 state/discovery.json，
+              平台改版后先看这个文件）。
+通道 B（兜底）：DOM 卡片提取（选择器配置驱动 + raw 文本原样带出，交给上层 LLM 结构化）。
+"""
+
+import json
+import random
+import re
+import sys
+import time
+from datetime import datetime
+
+from . import browser, config, risk
+from .browser import captcha_check, human_pause, type_like_human
+
+PACE_STATE_FILE = "search_pace.json"
+
+
+def _pace_state(today: str) -> dict:
+    """跨命令的搜索节奏状态（持久化）。跨日清 streak，但退避等级/冷却不丢。"""
+    st = config.read_state_json(PACE_STATE_FILE, {}) or {}
+    if st.get("date") != today:
+        st["date"] = today
+        st["search_streak"] = 0
+    st.setdefault("search_streak", 0)
+    st.setdefault("backoff_level", 0)
+    st.setdefault("cooldown_until", 0)
+    return st
+
+
+def _note_search_success() -> None:
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    st["search_streak"] = int(st.get("search_streak", 0)) + 1
+    st["backoff_level"] = max(0, int(st.get("backoff_level", 0)) - 1)
+    st["cooldown_until"] = 0
+    config.write_state_json(PACE_STATE_FILE, st)
+
+
+def _note_captcha_backoff(cfg: dict) -> None:
+    """验证码/账号异常后：下次搜索前强制退避，连续触发则退避区间翻倍（封顶 4 倍）。"""
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    level = int(st.get("backoff_level", 0)) + 1
+    pace = cfg.get("pace", {})
+    lo = float(pace.get("captcha_backoff_min_s", 1800))
+    hi = float(pace.get("captcha_backoff_max_s", 3600))
+    scale = 2 ** min(level - 1, 2)
+    wait = random.uniform(lo * scale, hi * scale)
+    st["backoff_level"] = level
+    st["cooldown_until"] = time.time() + wait
+    config.write_state_json(PACE_STATE_FILE, st)
+    print(f"风控退避：{wait / 60:.0f} 分钟后才允许再次搜索（第 {level} 次，--force 可跳过）",
+          file=sys.stderr)
+
+
+def _stop_search_risk(message: str, cfg: dict) -> None:
+    risk.stop("search", message)
+    _note_captcha_backoff(cfg)
+
+
+_NAME_KEYS = {"name", "userName", "username", "realName", "cname"}
+_HINT_KEYS = {"title", "jobTitle", "position", "company", "curCompany", "eduLevel", "degree", "workYear", "salary", "city"}
+
+
+def _walk_candidates(obj, out: list, depth: int = 0):
+    """递归找「像候选人列表」的数组：元素是 dict 且含姓名键 + 至少 2 个档案键。"""
+    if depth > 6:
+        return
+    if isinstance(obj, list):
+        dicts = [x for x in obj if isinstance(x, dict)]
+        if len(dicts) >= max(2, len(obj) // 2) and dicts:
+            hits = 0
+            for d in dicts[:5]:
+                keys = set(d.keys())
+                if keys & _NAME_KEYS and len(keys & _HINT_KEYS) >= 2:
+                    hits += 1
+            if hits >= max(1, len(dicts[:5]) // 2):
+                out.extend(dicts)
+                return
+        for x in obj:
+            _walk_candidates(x, out, depth + 1)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _walk_candidates(v, out, depth + 1)
+
+
+def _compact(item: dict) -> dict:
+    """接口字段太杂，只保留有值的短字段 + 常见档案键。"""
+    keep = {}
+    for k, v in item.items():
+        if isinstance(v, (str, int, float, bool)) and v not in ("", None):
+            s = str(v)
+            if len(s) <= 120:
+                keep[k] = v
+    return keep
+
+
+def _split_multi(value) -> list[str]:
+    """多值筛选：'成都,重庆,绵阳' / '成都，重庆' / '成都、重庆' → ['成都','重庆','绵阳']。"""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        vals = []
+        for v in value:
+            vals.extend(_split_multi(v))
+        return vals
+    return [p.strip() for p in re.split(r"[,，、]", str(value)) if p.strip()]
+
+
+def apply_filters(page, cfg: dict, filters: dict) -> list:
+    """点击筛选器（搜索结果页 .filter-box 内的行式选项）。返回成功应用的筛选。
+
+    值支持多选（逗号/顿号分隔，或列表）：同一行内依次点多个选项，
+    平台多选筛选器（如 目前城市）会累积——一次搜索覆盖多城，量控只记 1 次。
+    """
+    applied = []
+    for label, value in filters.items():
+        values = _split_multi(value)
+        if not values:
+            continue
+        try:
+            title = page.locator(".search-item-title", has_text=label).first
+            title.scroll_into_view_if_needed(timeout=3000)
+            # 选项在标题所在行内
+            row = title.locator("xpath=ancestor::*[self::div or self::li][contains(@class, 'item') or contains(@class, 'filter')][1]")
+            clicked = []
+            for value in values:
+                # 两类控件：AntD 下拉（如 统招/非统招）点开再选项；文本行直接点
+                if row.locator(".ant-select").count():
+                    row.locator(".ant-select").first.click(timeout=3000)
+                    time.sleep(0.8)
+                    dd = page.locator(".ant-select-dropdown:visible .ant-select-item-option", has_text=value).first
+                    dd.click(timeout=3000)
+                else:
+                    opt = None
+                    for candidate in (row.get_by_text(value, exact=True), page.get_by_text(value, exact=True)):
+                        try:
+                            if candidate.first.is_visible(timeout=1500):
+                                opt = candidate.first
+                                break
+                        except Exception:  # noqa: BLE001, S112
+                            continue
+                    if not opt:
+                        continue
+                    opt.click(timeout=3000)
+                human_pause(cfg, 0.8)
+                clicked.append(value)
+            if clicked:
+                applied.append(f"{label}={'+'.join(clicked)}")
+        except Exception as e:  # noqa: BLE001
+            print(f"筛选器 {label}={value} 应用失败：{type(e).__name__}", file=sys.stderr)
+    return applied
+
+
+def _collect_dom_cards(page, cfg: dict, scfg: dict) -> list[dict]:
+    """通道 B：提取当前页 DOM 卡片（h.liepin.com：TABLE.new-resume-card 每行一个候选人）。
+    行的 class 形如 r-<res_id_encode>，可直接构造简历详情 URL，无需点击。"""
+    cards: list[dict] = []
+    for sel in scfg.get("card_selectors", []):
+        try:
+            loc = page.locator(sel)
+            n = min(loc.count(), 40)
+            for i in range(n):
+                txt = loc.nth(i).inner_text(timeout=2000).strip()
+                if not (txt and 60 < len(txt) < 2500 and ("岁" in txt or "求职期望" in txt or "年" in txt)):
+                    continue
+                cls = loc.nth(i).get_attribute("class") or ""
+                m = re.search(r"r-([A-Za-z0-9]+)", cls)
+                card = {"text": txt}
+                if m:
+                    rid = m.group(1)
+                    card["resume_id"] = rid
+                    card["detail_url"] = (
+                        f"{cfg['base_url']}/resume/showresumedetail/"
+                        f"?res_id_encode={rid}&index=1&position=1&cur_page=0&pageSize=30"
+                    )
+                cards.append(card)
+            if cards:
+                break
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return cards
+
+
+def _goto_next_page(page, cfg: dict, scfg: dict) -> bool:
+    """点「下一页」。选择器可配（config search.next_page_selectors）；
+    AntD 分页在末页会给 .ant-pagination-next 挂 ant-pagination-disabled。
+    返回 False = 没有可点的下一页（翻完了）。"""
+    sels = scfg.get("next_page_selectors") or [
+        ".ant-pagination-next",
+        "li.ant-pagination-next",
+        "[title='下一页']",
+        "a.next",
+        ".pagination-next",
+    ]
+    for sel in sels:
+        try:
+            btn = page.locator(sel).first
+            if not btn.is_visible(timeout=1500):
+                continue
+            cls = btn.get_attribute("class") or ""
+            aria = (btn.get_attribute("aria-disabled") or "").lower()
+            if "disabled" in cls or aria == "true":
+                return False
+            btn.scroll_into_view_if_needed(timeout=2000)
+            human_pause(cfg, 1.2)
+            btn.click(timeout=3000)
+            return True
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return False
+
+
+def _type_into_select(page, ph_hint: str, text: str) -> bool:
+    """找到 placeholder 含 ph_hint 的 .ant-select 搜索框，点开后逐字输入 text 并回车。
+    猎聘找人页三个搜索框（职位名称 / 关键词 / 公司名称）都是 AntD Select。"""
+    boxes = page.locator(".ant-select")
+    for i in range(min(boxes.count(), 10)):
+        box = boxes.nth(i)
+        ph = box.locator(".ant-select-selection-placeholder").first
+        try:
+            txt = ph.inner_text(timeout=800)
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if ph_hint in txt:
+            box.click(timeout=3000)
+            time.sleep(0.6)
+            for ch in text:
+                page.keyboard.type(ch, delay=random.randint(60, 160))
+            time.sleep(random.uniform(0.4, 0.9))
+            page.keyboard.press("Enter")
+            return True
+    return False
+
+
+def _find_select_box(page, ph_hint: str):
+    """按 placeholder 找 .ant-select 搜索框。"""
+    boxes = page.locator(".ant-select")
+    for i in range(min(boxes.count(), 10)):
+        b = boxes.nth(i)
+        try:
+            ph = b.locator(".ant-select-selection-placeholder").first
+            txt = ph.inner_text(timeout=800)
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if ph_hint in txt:
+            return b
+    return None
+
+
+def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hint: str) -> bool:
+    """公司框（多家空格分隔）+ 关键词框 组合搜索（2026-12-23 新增，补「多公司+职位词」缺口）。
+
+    实测流程：公司框点击→逐字输入（不回车，回车会立刻发起一次只带公司的搜索）；
+    直接点关键词框（公司框已输入的值保留）→ 逐字输入关键词 → 点「搜 索」按钮提交，
+    一次请求同时带「多公司 + 关键词」两个条件（省配额）。
+    """
+    comp_box = _find_select_box(page, comp_hint)
+    kw_box = _find_select_box(page, kw_hint)
+    if comp_box is None or kw_box is None:
+        return False
+    comp_box.click(timeout=3000)
+    time.sleep(0.6)
+    for ch in " ".join(companies):
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(0.6, 1.2))
+    kw_box.click(timeout=3000)
+    time.sleep(0.4)
+    for ch in keyword:
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(0.5, 1.0))
+    btn = page.locator("button.search-btn").first
+    try:
+        if btn.is_visible(timeout=1500):
+            btn.click(timeout=3000)
+            return True
+    except Exception:  # noqa: BLE001, S110
+        pass
+    page.keyboard.press("Enter")
+    return True
+
+
+def _type_into_jobbox(page, text: str, job_hint: str = "搜索职位") -> bool:
+    """在「职位名称」框逐字输入并回车（2026-12-25 新增：帮助页三框结构，职位框按 title 字段匹配）。
+
+    职位框是 AntD Select tags 模式：输入后弹联想下拉（如 输入「渠道」出 渠道管理/渠道经理/渠道总监），
+    点第一项变成一个 tag；不点直接回车也可以（整词 tag）。这里点第一项，取平台标准 title。
+    """
+    box = _find_select_box(page, job_hint)
+    if box is None:
+        return False
+    box.click(timeout=3000)
+    time.sleep(0.6)
+    for ch in text:
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(1.0, 1.8))
+    # 优先点联想下拉第一项（平台标准 title，比自由词命中稳定）
+    try:
+        opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option").first
+        if opt.is_visible(timeout=1500):
+            opt.click(timeout=2000)
+            time.sleep(0.5)
+            return True
+    except Exception:  # noqa: BLE001, S110
+        pass
+    page.keyboard.press("Enter")
+    return True
+
+
+def _set_job_range(page, rng: str) -> bool:
+    """设置职位名称框右侧的匹配范围下拉：全部 / 目前 / 过往（2026-12-25 新增）。
+
+    帮助页原文：全部职位（任意一段经历匹配） / 目前职位（只匹配最近一段） / 过往职位（第 2 段及以后）。
+    UI 实测：职位框右侧有个「全部」小下拉（公司框右侧也有一个同款，管公司范围，勿混）。
+    """
+    label = {"all": "全部", "present": "目前", "past": "过往"}.get(rng)
+    if not label:
+        return False
+    boxes = page.locator(".ant-select")
+    for i in range(min(boxes.count(), 12)):
+        b = boxes.nth(i)
+        try:
+            r = b.bounding_box()
+            ph = b.locator(".ant-select-selection-placeholder").first
+            ph_txt = ph.inner_text(timeout=500)
+        except Exception:  # noqa: BLE001, S110
+            continue
+        # 职位框（placeholder=搜索职位）右侧 60~200px 内的窄下拉（宽 ~70）= 范围选择器
+        if r and ph_txt and "搜索职位" in ph_txt:
+            job_x = r["x"]
+            for j in range(boxes.count()):
+                b2 = boxes.nth(j)
+                try:
+                    r2 = b2.bounding_box()
+                except Exception:  # noqa: BLE001, S110
+                    continue
+                if (r2 and 30 <= r2["x"] - job_x <= 200 and abs(r2["y"] - r["y"]) < 30
+                        and r2["width"] < 120):
+                    b2.click(timeout=2000)
+                    time.sleep(0.8)
+                    try:
+                        page.locator(
+                            ".ant-select-dropdown:visible .ant-select-item-option",
+                            has_text=label,
+                        ).first.click(timeout=2000)
+                    except Exception:  # noqa: BLE001, S110
+                        pass
+                    return True
+    return False
+
+
+def _type_companies(page, companies: list[str]) -> bool:
+    """在「搜索公司」框一次输入多家公司，公司名之间用空格分隔（同关键词框），
+    回车触发搜索。用户确认：搜索公司框支持空格分隔多公司（2026-12-22）。"""
+    boxes = page.locator(".ant-select")
+    box = None
+    for i in range(min(boxes.count(), 10)):
+        b = boxes.nth(i)
+        ph = b.locator(".ant-select-selection-placeholder").first
+        try:
+            txt = ph.inner_text(timeout=800)
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if "搜索公司" in txt:
+            box = b
+            break
+    if box is None:
+        return False
+    box.click(timeout=3000)
+    time.sleep(0.6)
+    text = " ".join(companies)
+    for ch in text:
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(0.6, 1.2))
+    page.keyboard.press("Enter")
+    return True
+
+
+
+def _pace_before_search(cfg: dict, force: bool) -> None:
+    """跨命令持久节奏：先看验证码退避，再看连续搜索长歇（2026-12-24 华金案后加）。"""
+    pace = cfg.get("pace", {})
+    today = datetime.now().strftime("%Y-%m-%d")
+    pace_state = _pace_state(today)
+    now = time.time()
+    cooldown_until = float(pace_state.get("cooldown_until", 0) or 0)
+    if cooldown_until > now:
+        remain = cooldown_until - now
+        if not force:
+            raise risk.RiskBlocked(
+                f"猎聘风控退避冷却中：还需 {remain / 60:.0f} 分钟（上次触发验证码）。"
+                "请等冷却结束；确认风险自负可加 --force。"
+            )
+        print(f"⚠️ --force 跳过风控退避（还剩 {remain / 60:.0f} 分钟），风险自负", file=sys.stderr)
+    rest_every = int(pace.get("batch_rest_every", 3))
+    if rest_every > 0 and int(pace_state.get("search_streak", 0)) >= rest_every:
+        rest = random.uniform(float(pace.get("batch_rest_min_s", 360)),
+                              float(pace.get("batch_rest_max_s", 720)))
+        print(f"连续搜索长歇：已连续 {pace_state['search_streak']} 次，随机休息 {rest / 60:.1f} 分钟…",
+              file=sys.stderr)
+        if force:
+            print("⚠️ --force 跳过连续搜索长歇，风险自负", file=sys.stderr)
+        else:
+            time.sleep(rest)
+        pace_state["search_streak"] = 0
+        config.write_state_json(PACE_STATE_FILE, pace_state)
+
+
+def run_search(keyword: str | None = None, city: str | None = None, years: str | None = None,
+               edu: str | None = None, pages: int = 1, extra_filters: dict | None = None,
+               force: bool = False, keep_open: bool = False, company=None,
+               job: str | None = None, job_range: str | None = None) -> dict:
+    cfg = config.load_config()
+    scfg = cfg["search"]
+
+    if company:
+        companies = [company] if isinstance(company, str) else list(company)
+        companies = [str(c).strip() for c in companies if c and str(c).strip()]
+    else:
+        companies = None
+    # 四种模式：① 关键词 ② 公司（多公司一次搜） ③ 公司 + 关键词（组合，2026-12-23 新增）
+    # ④ 职位名称框（--job，按 title 字段匹配）± 匹配范围（--range，2026-12-25 新增，帮助页三框结构）
+    if job and companies:
+        term = f"{job}@职位|{','.join(companies)}@公司"
+    elif job:
+        term = f"{job}@职位"
+    elif keyword and companies:
+        term = keyword
+    elif companies:
+        term = ",".join(companies)
+    else:
+        term = keyword
+    if not term:
+        return {"ok": False, "error": "缺少搜索词（关键词或公司名）"}
+    combo = bool(keyword and companies)
+    job_mode = bool(job)
+    box_hint = (scfg.get("company_placeholder_contains", "搜索公司")
+                if company else scfg.get("keyword_placeholder_contains"))
+
+    _pace_before_search(cfg, force)
+
+    # 节流：两次搜索至少间隔 N 秒（像人）
+    last = (config.read_state_json("last_search.json", {}) or {}).get("ts", 0)
+    min_iv = float(cfg.get("pace", {}).get("search_min_interval_s", 15))
+    if last and time.time() - last < min_iv:
+        import random as _r
+        wait = (min_iv - (time.time() - last)) * _r.uniform(0.9, 1.5) + _r.uniform(1, 6)
+        print(f"节流：距上次搜索太近，等待 {wait:.0f}s…", file=sys.stderr)
+        time.sleep(wait)
+
+    # 每日量控（业务风控主因是量，不是技术指纹）
+    import datetime as _dt
+    today = _dt.date.today().isoformat()
+    counter = config.read_state_json("daily_search_count.json", {})
+    if counter.get("date") != today:
+        counter = {"date": today, "count": 0}
+    cap = int(cfg.get("limits", {}).get("max_searches_per_day", 40))
+    counter["count"] += 1
+    config.write_state_json("daily_search_count.json", counter)
+    if counter["count"] > cap:
+        if not force:
+            # 硬熔断：2026-12-19 实测当日 51 次触发验证码页——超限即停，不再只是提醒
+            raise risk.RiskBlocked(
+                f"今日已搜索/翻页 {counter['count']} 次（上限 {cap}），已硬性停止。"
+                "业务风控看的是量：明日恢复，或确认要在同一天强行继续时加 --force（风险自负）。"
+            )
+        print(f"⚠️ --force 越过每日上限：今日已 {counter['count']}/{cap} 次，继续搜索风险自负", file=sys.stderr)
+
+    captured: list = []      # (url, status, json) 接口截获
+    api_urls: list = []
+
+    # keep_open：True 时结果页抓完不关（人工复看列表/勾筛选器的工作台；同 resume 细抓逻辑）
+    with browser.open_browser("search", keep_open=keep_open) as (page, _ctx):
+        def on_response(resp):
+            try:
+                url = resp.url
+                if resp.request.resource_type not in ("xhr", "fetch"):
+                    return
+                # IM/消息类接口硬排除：其响应是聊天联系人（含消息体），会被 _walk_candidates
+                # 误判成候选人列表（2026-12-20 海康搜索实测：30 条 IM 联系人顶掉了 30 张真卡）
+                if "api-im.liepin.com" in url or "com.liepin.im." in url:
+                    return
+                ct = (resp.headers or {}).get("content-type", "")
+                if "json" not in ct:
+                    return
+                api_urls.append({"url": url, "status": resp.status,
+                                 "method": resp.request.method})
+                pats = scfg.get("api_patterns", [])
+                if pats and not any(p.lower() in url.lower() for p in pats):
+                    return
+                body = resp.json()
+                captured.append({"url": url, "status": resp.status, "body": body})
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        page.on("response", on_response)
+
+        # 平台风控弹窗（如「账号异常」alert）：原文捕获 + 命中关键词即熔断
+        alerts: list[str] = []
+
+        def on_dialog(dialog):
+            try:
+                alerts.append(f"[{dialog.type}] {dialog.message}")
+                dialog.dismiss()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        page.on("dialog", on_dialog)
+
+        page.goto(scfg.get("page", cfg["base_url"]), wait_until="domcontentloaded", timeout=60000)
+        human_pause(cfg, 1.5)
+        if "/account/login" in (page.url or ""):
+            return {"ok": False, "error": "未登录：请先 `hlc login`"}
+        cap_url = captcha_check(page)
+        if cap_url:
+            _stop_search_risk(f"触发猎聘验证码/安全拦截页：{cap_url}", cfg)
+            return {"ok": False, "error": f"触发猎聘验证码页（{cap_url}）。当日量已到平台风控阈值：今天停搜，"
+                                          "明日恢复；若已在浏览器人工通过验证，`hlc risk --clear` 后再试。"}
+
+        # 输入搜索词（逐字、随机延迟）。h.liepin.com 找人页三个搜索框（职位名称/关键词/公司名称）
+        # 都是 AntD Select：先点目标框外壳（按 placeholder 识别），再对聚焦的内层 input 打字。
+        # 公司定向 = 搜索公司框多标签输入，一次塞多家（比逐家串行省配额且无批量长歇）。
+        typed = False
+        if job_mode:
+            # ④ 职位名称框模式：可选先填公司框（多公司），再填职位框，可选切范围，点搜索
+            try:
+                if companies:
+                    comp_box = _find_select_box(page, scfg.get("company_placeholder_contains", "搜索公司"))
+                    if comp_box is not None:
+                        comp_box.click(timeout=3000)
+                        time.sleep(0.6)
+                        for ch in " ".join(companies):
+                            page.keyboard.type(ch, delay=random.randint(60, 160))
+                        time.sleep(random.uniform(0.6, 1.2))
+                typed = _type_into_jobbox(page, job, scfg.get("job_placeholder_contains", "搜索职位"))
+                if typed and job_range:
+                    ok_rng = _set_job_range(page, job_range)
+                    if not ok_rng:
+                        print(f"⚠️ 未能设置职位匹配范围 {job_range}（继续用默认「全部」）", file=sys.stderr)
+                if typed:
+                    btn = page.locator("button.search-btn").first
+                    try:
+                        if btn.is_visible(timeout=1500):
+                            btn.click(timeout=3000)
+                        else:
+                            page.keyboard.press("Enter")
+                    except Exception:  # noqa: BLE001, S110
+                        page.keyboard.press("Enter")
+            except Exception as e:  # noqa: BLE001
+                print(f"职位名称框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+        elif combo:
+            try:
+                typed = _type_combo(page, companies, keyword,
+                                    scfg.get("keyword_placeholder_contains", "搜职位/公司/行业"),
+                                    scfg.get("company_placeholder_contains", "搜索公司"))
+            except Exception as e:  # noqa: BLE001
+                print(f"组合搜索输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+        elif company:
+            try:
+                typed = _type_companies(page, companies)
+            except Exception as e:  # noqa: BLE001
+                print(f"搜索公司框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+        elif box_hint:
+            try:
+                typed = _type_into_select(page, box_hint, term)
+            except Exception as e:  # noqa: BLE001
+                print(f"AntD 搜索框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
+        if not typed and not company:
+            for sel in scfg.get("input_selectors", []):
+                try:
+                    if page.locator(sel).first.is_visible(timeout=1500):
+                        type_like_human(page, sel, term)
+                        typed = True
+                        break
+                except Exception:  # noqa: BLE001, S112
+                    continue
+        if not typed:
+            label = "公司名称+关键词" if combo else ("公司名称" if company else "关键词")
+            return {"ok": False,
+                    "error": f"找不到{label}搜索输入框：请把实际输入框的 placeholder/选择器补进 config/hliepin.json 的 search",
+                    "current_url": page.url}
+
+        # 等结果（接口或 DOM）
+        time.sleep(float(scfg.get("wait_results_s", 8)))
+
+        # 应用筛选器（结果页 .filter-box；点击后自动刷新结果）
+        filters = dict(scfg.get("default_filters") or {})
+        filters.update(extra_filters or {})
+        if city:
+            filters["目前城市"] = city
+        if years:
+            filters["工作年限"] = years
+        if edu:
+            filters["教育经历"] = edu
+        applied = []
+        if filters:
+            applied = apply_filters(page, cfg, filters)
+            time.sleep(float(scfg.get("wait_results_s", 8)))  # 等筛选后的新结果
+
+        # 通道 B：DOM 卡片逐页收集（pages=翻页数；底部 AntD 分页，选择器可配）
+        cap_url = captcha_check(page)  # 输入词/筛选后也可能被弹验证码/账号异常
+        if cap_url:
+            _stop_search_risk(f"触发猎聘安全拦截页（账号异常/验证）：{cap_url}；弹窗：{alerts or '无'}", cfg)
+            return {"ok": False, "error": f"账号被平台标记（跳到 {cap_url}；弹窗：{alerts or '无'}）。"
+                                          "今天停搜：人工在常驻浏览器窗口处理告警，核验后 `hlc risk --clear`，明日再试。"}
+        if any(k in "".join(alerts) for k in ("账号异常", "异常", "风险", "违规")):
+            _stop_search_risk(f"平台风控弹窗：{alerts}", cfg)
+            return {"ok": False, "error": f"平台风控告警：{alerts}。今天停搜，人工核验后 `hlc risk --clear`。"}
+        max_pages = max(1, min(int(pages), int(cfg.get("limits", {}).get("max_pages_per_search", 10))))
+        dom_cards: list[dict] = []
+        seen_rids: set = set()
+        pages_fetched = 0
+        for pageno in range(1, max_pages + 1):
+            if pageno > 1:
+                if not _goto_next_page(page, cfg, scfg):
+                    print(f"已到末页，翻页提前结束（实际抓到 {pageno - 1} 页）", file=sys.stderr)
+                    break
+                time.sleep(float(scfg.get("wait_results_s", 8)))  # 等新页结果
+                cap_url = captcha_check(page)  # 翻页后也可能被弹验证码/账号异常（2026-12-24 华金案漏检）
+                if cap_url:
+                    _stop_search_risk(f"翻页后触发猎聘验证码/安全拦截页：{cap_url}", cfg)
+                    return {"ok": False, "error": f"翻页后触发猎聘验证码页（{cap_url}）。今天停搜；人工核验后 `hlc risk --clear`，明日再试。"}
+                # 翻一页≈一次结果加载，计入每日量控（业务风控看的是量）
+                counter["count"] += 1
+                config.write_state_json("daily_search_count.json", counter)
+                if counter["count"] > cap:
+                    print(f"⚠️ 今日已加载 {counter['count']} 页（建议上限 {cap}）——翻页到此为止", file=sys.stderr)
+                    break
+            new_cards = _collect_dom_cards(page, cfg, scfg)
+            fresh = [c for c in new_cards if not (c.get("resume_id") and c["resume_id"] in seen_rids)]
+            for c in fresh:
+                if c.get("resume_id"):
+                    seen_rids.add(c["resume_id"])
+            dom_cards.extend(fresh)
+            pages_fetched = pageno
+            # 模拟真人浏览：随机滚动 + 停留（每页都留行为痕迹）
+            for _ in range(random.randint(2, 4)):
+                page.mouse.wheel(0, random.randint(300, 900))
+                time.sleep(random.uniform(0.8, 2.2))
+            time.sleep(random.uniform(1.5, 3.5))
+            if not fresh:
+                # 新页没有新卡片：大概率已翻完或加载异常，不再继续
+                print(f"第 {pageno} 页无新增卡片，停止翻页", file=sys.stderr)
+                break
+
+        final_url = page.url
+        title = page.title()
+        cap_url = captcha_check(page) or ("safe.liepin.com" if "safe.liepin.com" in final_url else "")
+        if cap_url:
+            _stop_search_risk(f"结果页最终被猎聘安全中心拦截：{cap_url}", cfg)
+            return {"ok": False, "error": f"结果页最终被猎聘安全中心拦截（{cap_url}）；本轮不做成功返回。今天停搜。"}
+
+    # 通道 A 解析
+    api_items: list = []
+    for cap in captured:
+        _walk_candidates(cap["body"], api_items)
+    api_items = [_compact(x) for x in api_items][:50]
+
+    # 逆向线索存档（平台改版先看这里）
+    discovery = config.read_state_json("discovery.json", {"sessions": []})
+    discovery["sessions"].append({
+        "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "keyword": term, "company": company, "final_url": final_url, "pages": pages_fetched,
+        "api_urls": api_urls[:60],
+        "api_items": len(api_items), "dom_cards": len(dom_cards),
+    })
+    discovery["sessions"] = discovery["sessions"][-20:]
+    config.write_state_json("discovery.json", discovery)
+    config.write_state_json("last_search.json", {"ts": time.time(), "keyword": term, "company": company})
+
+    source = "api" if len(api_items) >= max(3, len(dom_cards)) else ("dom" if dom_cards else "none")
+    hint_pages = ""
+    if pages_fetched == 1 and len(dom_cards) >= 29:
+        hint_pages = (f"⚠️ 只抓了第 1 页且已满 {len(dom_cards)} 卡——后面大概率还有；"
+                      f"目标公司是大厂/命中多时用 --pages 2~3 重搜覆盖更深")
+        print(hint_pages, file=sys.stderr)
+    result = {
+        "ok": source != "none",
+        "source": source,
+        "keyword": term,
+        "company": company,
+        "job": job,
+        "job_range": job_range,
+        "applied_filters": applied,
+        "url": final_url,
+        "page_title": title,
+        "pages_fetched": pages_fetched,
+        "count_api": len(api_items),
+        "count_dom": len(dom_cards),
+        "dialogs": alerts,
+        "items": api_items if source == "api" else [],
+        "cards": dom_cards,
+        "hint": "" if source == "api" else "DOM/接口均无结果时：打开 state/discovery.json 的 api_urls 人工核对，更新 config 的 api_patterns/card_selectors",
+        "hint_pages": hint_pages,
+    }
+    result["saved_path"] = _save_lists(result, city=city, years=years, edu=edu)
+    if result.get("ok"):
+        _note_search_success()
+    return result
+
+
+def _save_lists(result: dict, city=None, years=None, edu=None) -> str:
+    """搜索结果自动存 candidates/_lists/（沿用现有命名惯例），供粗筛与隔天续办。
+
+    返回保存路径；目录不可写等异常不中断搜索，返回错误说明。
+    """
+    try:
+        lists_dir = config.BASE_DIR.parent / "candidates" / "_lists"
+        lists_dir.mkdir(parents=True, exist_ok=True)
+        date = datetime.now().strftime("%Y-%m-%d")
+        slug = lambda s: re.sub(r"[\s,，、]+", "", str(s or ""))
+        # 组合搜索（公司+关键词）文件名带上公司清单，避免「渠道」这种通用词重名
+        label = result.get("keyword", "未命名")
+        comps = result.get("company")
+        if isinstance(comps, str):
+            comps = [comps]
+        if comps and result.get("keyword") and result.get("keyword") != ",".join(comps):
+            label = f"{result.get('keyword')}_{','.join(comps)}"
+        parts = [f"{date}_hlc搜索", slug(label)]
+        for v in (city, edu, years):
+            if v:
+                parts.append(re.sub(r"[,，、]", "", slug(v)))
+        name = "_".join(parts) + ".json"
+        path = lists_dir / name
+        n = 2
+        while path.exists():  # 同名追加序号，不覆盖（留痕）
+            path = lists_dir / name.replace(".json", f"-{n}.json")
+            n += 1
+        payload = dict(result)
+        payload["saved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return str(path)
+    except Exception as e:  # noqa: BLE001
+        return f"保存失败：{type(e).__name__}: {e}"

@@ -1,0 +1,177 @@
+"""命令入口：hlc login | search | resume | sniff | risk | quit"""
+
+import argparse
+import json
+import re
+import sys
+
+from . import __version__, risk
+from . import browser as browser_mod
+from . import daemon as daemon_mod
+from . import greet as greet_mod
+from . import login as login_mod
+from . import resume as resume_mod
+from . import search as search_mod
+from . import sniff as sniff_mod
+
+
+def _parse_kv(pairs):
+    out = {}
+    for p in pairs or []:
+        if "=" in p:
+            k, v = p.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _emit(data: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    elif data.get("ok"):
+        msg = data.get("message") or data.get("hint") or "完成"
+        print(f"✓ {msg}")
+        if data.get("count_api") is not None:
+            print(f"  来源={data.get('source')}  接口命中={data.get('count_api')}  DOM卡片={data.get('count_dom')}")
+    else:
+        print(f"✗ {data.get('error') or data.get('message') or '失败'}")
+        sys.exit(1)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="hlc", description="Hunter Liepin CLI — 猎头端 h.liepin.com 自动化（反检测、配置驱动）")
+    ap.add_argument("--version", action="version", version=f"hlc v{__version__}")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--json", action="store_true", default=False, help="JSON 输出（AI Agent 友好）")
+
+    sub.add_parser("login", help="登录猎头端（已登录则复用）", parents=[common])
+    p_search = sub.add_parser("search", help="搜索人才", parents=[common])
+    p_search.add_argument("keyword", nargs="?", default=None, help="搜索关键词（单次），如：嵌入式 CNC；批量用 --kws")
+    p_search.add_argument("--kws", action="append", default=None, metavar="关键词组",
+                          help="批量关键词，可重复：--kws '合规风控 私募' --kws '风控 私募股权'；一条命令连跑，筛选器共享，结果各自存 _lists/")
+    p_search.add_argument("--company", action="append", default=None, metavar="公司名",
+                          help="公司定向搜索：走「公司名称」搜索框，多公司一次搜（空格分隔）：--company 深南电路 --company 胜宏科技；"
+                               "可与关键词/--kws 组合（公司框+关键词框+点「搜索」按钮，一次请求），"
+                               "如：hlc search \"渠道\" --company 海康威视 --company 大华股份 --company 宇视科技 --pages 3")
+    p_search.add_argument("--job", default=None, metavar="职位词",
+                          help="职位名称框搜索（按工作经历职位字段匹配，比关键词全文匹配精准）：如 --job 渠道总监；"
+                               "可与 --company 组合（公司框+职位框一次请求）；联想下拉取平台标准 title")
+    p_search.add_argument("--range", default=None, choices=["all", "present", "past"], metavar="范围",
+                          help="职位名称框匹配范围：all=全部职位（任意一段经历）/ present=目前职位（只匹配最近一段）/ "
+                               "past=过往职位（第 2 段及以后）；仅与 --job 搭配有效（2026-12-25 新增）")
+    p_search.add_argument("--city", default=None, help="筛选器：目前城市，多选逗号分隔（如：成都,重庆,绵阳 → 一次搜索覆盖多城）")
+    p_search.add_argument("--years", default=None, help="筛选器：工作年限（如：5-10年）")
+    p_search.add_argument("--edu", default=None, help="筛选器：教育经历（如：本科）")
+    p_search.add_argument("--pages", type=int, default=1,
+                          help="翻页抓取页数（默认 1 页=30 卡；目标公司/大厂命中常超 30 卡，建议 --pages 2~3；每多翻一页计入每日量控）")
+    p_search.add_argument("--filter", action="append", default=None, metavar="标签=值",
+                          help="通用筛选器，可重复：如 --filter '期望城市=深圳' --filter '统招/非统招=统招'；值支持逗号多选；标签以结果页 .search-item-title 文本为准")
+    p_search.add_argument("--keep-open", action="store_true", default=False,
+                          help="结果页抓完不关闭（留作人工复看/勾筛选器的工作台；默认关闭防标签页堆积）")
+    p_search.add_argument("--force", action="store_true", default=False,
+                          help="越过每日搜索上限强行继续（2026-12-19 实测当日 51 次触发账号异常告警，默认超限即硬停）")
+    p_resume = sub.add_parser("resume", help="读取简历详情页文本（常驻模式下页面保持打开 + 驻留滚动拟真）", parents=[common])
+    p_resume.add_argument("url", help="简历详情页 URL")
+    p_closetab = sub.add_parser("closetab", help="按 res_id 关闭常驻浏览器里的简历标签页（评分不过线清场）", parents=[common])
+    p_closetab.add_argument("res_ids", nargs="+", help="search 结果里的 resume_id，可多个")
+    p_greet = sub.add_parser("greet", help="打开候选人沟通框（默认只填不发，发送键留给人）", parents=[common])
+    p_greet.add_argument("resume_id", help="search 结果里的 resume_id")
+    p_greet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
+    p_greet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
+    p_sniff = sub.add_parser("sniff", help="监听页面接口（逆向辅助）", parents=[common])
+    p_sniff.add_argument("--url", default=None)
+    p_sniff.add_argument("--duration", type=int, default=60)
+    p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
+    p_risk.add_argument("--clear", action="store_true")
+    p_daemon = sub.add_parser("daemon", help="常驻浏览器管理：start/stop/status/restart", parents=[common])
+    p_daemon.add_argument("action", nargs="?", default="status",
+                          choices=["start", "stop", "status", "restart"],
+                          help="start=拉起常驻 Chrome（CDP 复用）；stop=关闭；status=查看；restart=重启")
+    sub.add_parser("quit", help="兼容命令：浏览器已常驻时等效 hlc daemon stop", parents=[common])
+
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "login":
+            _emit(login_mod.run_login(), args.json)
+        elif args.cmd == "search":
+            results = []
+            # 公司定向：所有公司名合并成一次搜索（搜索公司框支持多公司，一次塞多家）
+            companies = None
+            if args.company:
+                companies = []
+                for c in args.company:
+                    companies.extend([p.strip() for p in re.split(r"[,，、]", c) if p.strip()])
+                if not companies:
+                    _emit({"ok": False, "error": "--company 为空"}, args.json)
+                    return 1
+            kws = args.kws or ([args.keyword] if args.keyword else None)
+            # 四种模式：纯关键词 / 纯公司 / 公司+关键词组合 / 职位名称框（--job，可再组 --company）
+            if not companies and not kws and not args.job:
+                _emit({"ok": False, "error": "缺少搜索词：位置参数/--kws 给关键词，或 --company 给公司名，或 --job 给职位词"}, args.json)
+                return 1
+            if args.job:  # --job 模式独立成一次搜索（不与 --kws 批混跑）
+                r = search_mod.run_search(None, args.city, args.years, args.edu,
+                                          pages=args.pages, extra_filters=_parse_kv(args.filter),
+                                          force=args.force, keep_open=args.keep_open,
+                                          company=companies or None,
+                                          job=args.job, job_range=args.range)
+                _emit(r, args.json)
+                return 0 if r.get("ok") else 1
+            if companies and not kws:
+                kws = [None]
+            for kw in kws:
+                r = search_mod.run_search(kw, args.city, args.years, args.edu,
+                                           pages=args.pages, extra_filters=_parse_kv(args.filter),
+                                           force=args.force, keep_open=args.keep_open,
+                                           company=companies)
+                results.append(r)
+                if not r.get("ok"):
+                    label = kw or "、".join(companies or [])
+                    print(f"『{label}』失败，批量剩余 {len(kws) - len(results)} 组不再执行（避免对着风控墙继续撞）",
+                          file=sys.stderr)
+                    break
+            if args.json:
+                print(json.dumps(results if len(results) > 1 else results[0], ensure_ascii=False, indent=2))
+            else:
+                for r in results:
+                    _emit(r, False)
+        elif args.cmd == "resume":
+            _emit(resume_mod.run_resume(args.url), args.json)
+        elif args.cmd == "closetab":
+            closed = browser_mod.close_tabs(args.res_ids)
+            _emit({"ok": True,
+                   "message": f"已关闭 {len(closed)} 个标签页",
+                   "closed": closed,
+                   "not_found": [r for r in args.res_ids if r not in closed]}, args.json)
+        elif args.cmd == "greet":
+            _emit(greet_mod.run_greet(args.resume_id, args.message, args.wait), args.json)
+        elif args.cmd == "sniff":
+            _emit(sniff_mod.run_sniff(args.url, args.duration), args.json)
+        elif args.cmd == "risk":
+            if args.clear:
+                _emit(risk.clear(), args.json)
+            else:
+                print(json.dumps(risk.status(), ensure_ascii=False, indent=2))
+        elif args.cmd == "daemon":
+            if args.action == "start":
+                _emit(daemon_mod.start(), args.json)
+            elif args.action == "stop":
+                _emit(daemon_mod.stop(), args.json)
+            elif args.action == "restart":
+                _emit(daemon_mod.restart(), args.json)
+            else:
+                print(json.dumps(daemon_mod.status(), ensure_ascii=False, indent=2))
+        elif args.cmd == "quit":
+            cur = daemon_mod.status()
+            if cur.get("running"):
+                _emit(daemon_mod.stop(), args.json)
+            else:
+                _emit({"ok": True, "message": "无常驻浏览器在运行；临时模式每条命令自动关闭，登录态保留在 state/profile/"}, args.json)
+    except risk.RiskBlocked as e:
+        _emit({"ok": False, "error": str(e)}, args.json)
+        return 2
+    except Exception as e:  # noqa: BLE001
+        _emit({"ok": False, "error": f"{type(e).__name__}: {e}"}, args.json)
+        return 1
+    return 0

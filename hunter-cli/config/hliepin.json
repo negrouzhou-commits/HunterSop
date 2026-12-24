@@ -1,0 +1,37 @@
+{
+ "base_url": "https://h.liepin.com",
+ "login_url": "https://h.liepin.com/account/login",
+ "search": {
+  "page": "https://h.liepin.com/search/getConditionItem",
+  "keyword_placeholder_contains": "搜职位/公司/行业",
+  "company_placeholder_contains": "搜索公司",
+  "input_selectors": [
+   "input[placeholder*='搜索']",
+   "input[placeholder*='关键字']",
+   "input[type='text']"
+  ],
+  "card_selectors": [
+   ".new-resume-card tr"
+  ],
+  "api_patterns": [
+   "search-resumes",
+   "searchfront4r.h.search"
+  ],
+  "wait_results_s": 8
+ },
+ "pace": {
+  "min_delay_s": 0.6,
+  "max_delay_s": 1.8,
+  "search_min_interval_s": 15,
+  "batch_rest_every": 3,
+  "batch_rest_min_s": 360,
+  "batch_rest_max_s": 720,
+  "captcha_backoff_min_s": 1800,
+  "captcha_backoff_max_s": 3600
+ },
+ "limits": {
+  "max_interactive_logins_per_24h": 3,
+  "login_timeout_s": 600,
+  "max_searches_per_day": 40
+ }
+}
