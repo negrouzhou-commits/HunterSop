@@ -1,0 +1,86 @@
+{#- 交付版（P1 判决页 → 稿件长卷 → P.last）。视图数据由 report_delivery.build_delivery_html 组装 -#}
+
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>简历量化诊断 · 交付版 · {{ file_name }} · {{ score }}/100</title>
+<style>{{ static("tokens.css") }}{{ static("delivery.css") }}{{ page_css }}</style>
+</head><body class="{{ bodycls }}">
+<div class="page">
+  <div class="stamp">交付版 · 口径 v{{ spec_version }}{{ draft }} · {{ now }}</div>
+  <h1>简历量化诊断 · 判决页</h1>
+  <div class="sub">{{ file_name }}　｜　{{ judge_label }}　｜　{{ "含 JD 计分" if has_jd else "未提交 JD，岗位匹配轴未测" }}</div>
+
+  <div class="sec">
+    <div class="score-head">
+      <div class="big">{{ score }}<small>/ 100</small></div>
+      <span class="grade">{{ grade }}</span>
+      <div class="workload">4 轴 · {{ n_measured }} 轴已测 · {{ n_items }} 项已测明细</div>
+    </div>
+    <div class="ruler"><div class="track"></div><div class="seg s1"></div><div class="seg s2"></div><div class="seg s3"></div><div class="seg s4"></div><div class="now" style="left:{{ score }}%"></div><div class="now-l" style="left:{{ score }}%">{{ score }}</div>
+    {%- if pot is not none %}<div class="pot" style="left:{{ pot.left }}%"></div><div class="pot-l" style="left:{{ pot.left }}%;--x:{{ pot.left }}%">修完约 {{ pot.theory }}</div>{% endif -%}
+    <div class="tick" style="left:0;transform:none">0</div><div class="tick major" style="left:60%">60</div><div class="tick major" style="left:70%">70</div><div class="tick major" style="left:85%">85</div><div class="tick" style="left:100%;transform:translateX(-100%)">100</div></div><div class="scale-key">{{ scale_key }}</div>
+  </div>
+
+  <div class="sec">
+    <h2>15 秒诊断</h2>
+    {{ debug_html }}<div class="punch">{{ diagnosis }}</div>
+    {% if gate %}<div class="gate">⛔ 门槛封顶生效：机器可读轴得分率低于 60%，版式问题是第一道淘汰，先修机器可读轴。</div>{% endif %}
+  </div>
+
+  <div class="sec">
+    <h2>四轴得分<small>实心得 · 虚线缺</small></h2>
+    {% for g in gap_rows -%}
+    {%- if g.untested %}<div class="gaprow"><div class="nm">{{ g.name }}</div><div class="slot untested"></div><div class="pts">未测</div></div>
+    {%- else %}<div class="{{ "gaprow weak" if g.weak else "gaprow" }}"><div class="nm">{{ g.name }}{% if g.weak %} <span class="flag">▲最弱</span>{% endif %}</div><div class="slot"><div class="fill" style="width:{{ g.pct }}%"></div><div class="void" style="left:{{ g.pct }}%;right:0"></div></div><div class="pts">{{ g.score }}/{{ g.max }}</div></div>{% endif -%}
+    {%- endfor %}
+  </div>
+
+  <div class="sec">
+    <h2>先修方向</h2>
+    <div class="next"><div class="line1">
+    {%- if n_gaps and theory is not none -%}
+    {{ n_gaps }} 项可快速回收 · 合计 <b>+{{ total_gain }} 分</b> → 归一化约 <b>{{ theory }}</b>（理论值，需复测）</div><div class="line2">换算：({{ raw }} + {{ total_gain }}) / {{ raw_max }} ≈ {{ theory }}，理论值需复测。完整队列、逐项明细与判定口径在 P.last。
+    {%- elif n_gaps -%}
+    {{ n_gaps }} 项可快速回收 · 合计 <b>+{{ total_gain }} 分</b></div><div class="line2">门槛封顶生效，理论分不适用。完整队列、逐项明细与判定口径在 P.last。
+    {%- else -%}
+    没有可快速回收的失分项</div><div class="line2">四项基本盘都已到位，按具体条目做细节修缮即可。逐项明细与口径在 P.last。
+    {%- endif -%}
+    </div></div>
+  </div>
+</div>
+<div class="page mid">
+  <div class="stamp">稿件层 · 逐句批注{{ draft }}</div>
+  <h1>简历原稿 · 逐句批注</h1>
+  <div class="sub">顺着行首 ✕ / ! 改稿，改完复测；量级与依据见 P.last</div>
+  <div class="sec">
+    <div class="manuscript">{% include "delivery_manuscript.html.j2" %}</div>
+  </div>
+</div>
+<div class="page">
+  <div class="stamp">P.last · 行动总账与依据层{{ draft }}</div>
+  <h1>行动总账 · 依据层</h1>
+  <div class="sub">全量队列、判定口径与逐项明细</div>
+  {% if queue %}<div class="sec"><h2>先修 {{ queue|length }} 项<small>按 补分 ÷ 耗时 排序</small></h2>
+  {%- for q in queue %}<div class="qrow2"><span class="rk">{{ q.rk }}</span><span class="t">{{ q.name }}</span><span class="qbar"><i style="width:{{ q.w }}%"></i></span><span class="gain">+{{ q.gain }}</span><span class="cost">{{ q.cost }}</span></div>{% endfor -%}
+  <div class="qtotal">{{ queue|length }} 项合计可补 <b>{{ total_gain }} 分</b>{% if theory is not none %} → 归一化约 <b>{{ theory }} 分</b>（理论值，需复测）{% endif %}</div></div>
+  {%- else %}<div class="sec"><h2>先修清单</h2><div class="untested-note">没有可快速回收的失分项，按具体条目做细节修缮即可。</div></div>{% endif %}
+  {% if jd_body %}<div class="sec"><h2>岗位匹配 · 技能命中与缺口</h2><div class="jd-note">{{ jd_body }}</div></div>{% endif %}
+  <div class="sec"><h2>口径与判定说明</h2><div class="notes"><div><b>两套分不同源</b>：<b>{{ score }}</b> 是归一化分（能力分 {{ raw }} / 可得满分 {{ raw_max }}，{{ "含岗位匹配轴" if has_jd else "因未提交 JD、岗位匹配轴未测" }}）；<b>+N</b> 是原始能力分，两者不同源。</div>
+  {%- if theory is not none %}<div><b>补满换算</b>：<b>({{ raw }} + {{ total_gain }}) / {{ raw_max }} ≈ {{ theory }}</b>，不是 {{ score }} + {{ total_gain }}。理论值，需复测。</div>{% endif -%}
+  <div><b>排序口径</b>：队列按 补分 ÷ 耗时 排；15 秒诊断按 +N 取最重，故最重的一项未必排在队列首位。</div><div><b>判定模式</b>：{{ judge_label }}（<code>{{ judge_mode }}</code>）。三态标注随报告输出。</div><div><b>◆ 人工复核项</b>：语义对齐与履历事实类条目，机器判定仅作线索；字面重合度、头衔词表与年限提取都可能失真，结论以人工复核为准。</div>
+  {%- if gate %}<div><b>门槛封顶生效</b>：机器可读轴得分率低于 60%，总分封顶 60；其他轴分值在它及格前只是装饰。</div>{% endif -%}
+  {%- if overload %}<div><b>关键词命中率超 85%</b>：不建议继续堆砌，现代解析系统可检测堆砌行为。</div>{% endif -%}
+  {%- if hard_names %}<div><b>岗位硬约束（不计分标签）</b>：{{ hard_names|join("、") }}。履历事实，影响「要不要投」，不影响「怎么改」。</div>{% endif -%}
+  {%- if unmatched %}<div><b>未定位原句的结论 {{ unmatched|length }} 条</b>：{{ unmatched|join("；") }}（挂不回原句，收在此处不丢失）。</div>{% endif -%}
+  <div>本诊断为量化方法的模拟评估，基于公开的简历质量标准；并非任何企业 ATS 的内部算法或官方分数。</div></div><div class="sec"><h2>顾问总评 · 签字位</h2>
+  {%- if comment %}<div class="comment">{{ comment }}</div>{% else %}<div class="comment unsigned">⚠ 未经人工复核，不得交付。本报告为机器初稿，顾问复核并填写总评后才可发给买家。</div>{% endif -%}
+  </div></div>
+  <div class="sec"><h2>已测 {{ n_items }} 项判定明细<small>✕ 失分 · · 达标 · ◆ 需人工复核</small></h2><div class="detail" style="grid-template-columns:repeat({{ detail.ncols }},minmax(0,1fr))">
+  {%- for col in detail.cols %}<div><h3>{{ col.name }} <em>{{ col.score }}/{{ col.max }}</em></h3>
+  {%- for it in col.rows %}<div class="it{{ "" if it.ok else " bad" }}"><span class="s">{{ "·" if it.ok else "✕" }}</span><span class="n">{{ it.name }}{% if it.rv %}<span class="rv" title="该项已标记人工复核">◆</span>{% endif %}</span><span class="v">{{ it.v }}</span></div>{% endfor -%}
+  </div>{% endfor -%}
+  </div>{% if detail.untested %}<div class="untested-note">{{ detail.untested }} 未测（未提交 JD），该轴条目未实例化、不计入上方明细；标称 25 项含未测条目，本次仅列已测 {{ detail.n_tested }} 项。补 JD 后口径更严，需复测。</div>{% endif %}</div>
+</div>
+</body></html>

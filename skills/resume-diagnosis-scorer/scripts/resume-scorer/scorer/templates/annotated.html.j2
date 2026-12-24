@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批注版简历 · {{ file_name }}</title>
+<style>
+{{ static("tokens.css") }}{{ static("annotated.css") }}</style></head><body><div class="page">
+<header>
+  <span class="score">{{ score }}<small> / 100</small></span>
+  <span class="grade">{{ grade }}</span>
+  <span style="font-size:13px;color:var(--gray)">{{ jd_note }}</span>
+  {% for c in axes %}<span class="ax {{ c.cls }}">{{ c.name }} <b>{{ c.label }}</b><i style="--w:{{ c.pct }}%"></i></span>{% endfor %}
+  <span class="meta">批注版简历 · {{ file_name }} · {{ now }} · {{ mode_label }} · 口径 v3.0（4 轴制）
+  ｜ 维度明细见附页《简历量化诊断报告》</span>
+</header>
+{% if banner %}<div class="banner">{{ banner }}</div>{% endif %}
+{% if notes %}<div class="strip"><h2>整页批注 <small>（文档级结论，无原句可挂：{{ notes|length }} 条）</small></h2>
+{%- for n in notes %}<div class="note"><b class="cd">{{ n.code }}</b><span>{{ n.text }}</span>{% if n.tail %}<em>{{ n.tail }}</em>{% endif %}</div>{% endfor -%}
+</div>{% endif %}
+<div class="manuscript">
+{% for ln in lines -%}
+{% if ln.blank %}<div class="ln blank">&nbsp;</div>
+{%- else %}<div class="{{ ln.cls }}"><span class="glyph">{{ ln.glyph }}</span><span class="content">
+{%- if ln.hit %}<span class="txt">{{ ln.text }}</span><span class="pills">
+{%- for p in ln.pills %}<span class="pill {{ p.sev }}">{{ p.text }}</span>{% endfor -%}
+</span>{% if ln.advise %}<div class="advise">{% for a in ln.advise %}<span class="rw">✎ {{ a }}</span>{% endfor %}</div>{% endif %}
+{%- else %}{{ ln.text }}{% endif -%}
+</span></div>{% endif %}
+{%- endfor %}
+</div>
+<div class="legend">
+  <span>✕ 硬伤 {{ n_hard }} 处（无量化 / 职责未成果）</span>
+  <span>! 弱项 {{ n_soft }} 处（弱动词 / 套话 / 超长）</span>
+  <span>✓ 达标 {{ n_good }} 条</span>
+  <span>行首空白 = 该句未提及</span>
+  <span>✎ = 改写方向</span>
+</div>
+<footer>行首字形与底色灰阶共同标注三态：顺着 ✕/! 改稿，改完复测。引擎口径与逐项依据见维度附页。</footer>
+</div></body></html>

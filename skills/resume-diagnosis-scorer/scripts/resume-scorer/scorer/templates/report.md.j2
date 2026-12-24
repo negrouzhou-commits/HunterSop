@@ -1,0 +1,94 @@
+{# Markdown 诊断报告（归档用）。按行组织：独占一行的块标签不产生输出（trim_blocks + lstrip_blocks） #}
+# 简历量化诊断报告
+> 诊断时间 {{ now }} ｜ 文件：{{ file_name }} ｜ 判定模式：{{ mode_label }} ｜ 口径 v3.0（4 轴制）
+
+{% if fallback %}
+> ⛔ **本报告不得交付**：B 层语义判定调用失败，已回落规则兜底，成果表达轴分数可能偏低。请稍后重跑。
+
+{% endif %}
+{% if debug %}
+> ⛔ **本报告不得交付**：链路调试模式（未接入 LLM），B 层语义判定未执行，分数不具参考性。
+
+{% endif %}
+## 总分：{{ score }} / 100　**{{ grade }}**
+
+{% if has_jd %}
+（能力分 {{ raw }}/{{ raw_max }}，按 {{ raw_max }} 分制归一化为百分制）
+{% else %}
+（能力分 {{ raw }}/{{ raw_max }}——未提交 JD，岗位匹配轴未测，按可得满分 {{ raw_max }} 归一化；提交 JD 后口径更严）
+{% endif %}
+{% if gate %}
+
+> ⛔ **门槛封顶生效**：机器可读轴得分率低于 60%——版式问题是第一道淘汰，先修机器可读轴，其他轴的分值在它及格前只是装饰。
+{% endif %}
+
+**⚡ 15 秒诊断**：{{ diagnosis }}
+
+| 轴 | 得分 | 分值条 |
+|---|---|---|
+{% for ax in axes %}
+{% if ax.untested %}
+| {{ ax.name }} | 未测 | `{{ ax.bar }}`（可加价解锁） |
+{% else %}
+| {{ ax.name }} | {{ ax.score }}/{{ ax.max }} | `{{ ax.bar }}` |
+{% endif %}
+{% endfor %}
+
+{% for line in priority %}
+{{ line }}
+{% endfor %}
+{% if hard %}
+> 📌 **岗位硬约束（不计分标签）**
+{% for it in hard %}
+> - **{{ it.name }}**：{{ it.evidence }}——这是客观匹配度，简历写什么都改不了；它影响「要不要投」，不影响「怎么改」。
+{% endfor %}
+
+{% endif %}
+{% if hints %}
+> 💡 **诊断提示（不计分）**
+{% for it in hints %}
+> - **{{ it.name }}**：{{ it.evidence }}{% if it.suggestion %}。建议：{{ it.suggestion }}{% endif %}——只给改写方向，不影响总分与分档。
+{% endfor %}
+
+{% endif %}
+{% if project_hint %}
+> 🧩 **项目经验（不计分提示）**：{{ project_hint }}
+
+{% endif %}
+{% for s in sections %}
+## {{ s.no }}、{{ s.name }}（{{ s.desc }}）
+
+{% if s.a_table %}
+{{ s.a_table }}
+
+{% endif %}
+{% if s.bullets is not none %}
+{{ s.bullets }}
+{% endif %}
+{% if s.c_table %}
+{{ s.c_table }}
+
+{% endif %}
+{% if s.jd_note %}
+{% if overload %}
+> ⚠️ 命中率已超 85%，不建议继续堆砌关键词——现代解析系统可检测堆砌行为，过犹不及。
+
+{% endif %}
+{{ s.jd_note }}
+
+{% endif %}
+{% endfor %}
+## 五、顾问总评
+
+{% if comment %}
+{{ comment }}
+
+——诊断顾问签字 {{ now }}
+
+{% else %}
+【复核位：LLM 生成 150–300 字总评草稿，人工修正后签字；指出这份简历在真实 HR 的 15 秒里会死在哪一句。】
+
+{% endif %}
+---
+
+*免责声明：本诊断为量化方法的模拟评估，基于公开的简历质量标准；并非任何企业 ATS 的内部算法或官方分数。*

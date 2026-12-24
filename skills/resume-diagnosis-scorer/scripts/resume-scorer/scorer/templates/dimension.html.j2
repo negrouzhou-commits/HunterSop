@@ -1,0 +1,115 @@
+{#- 维度附页（屏显双栏 + A4 打印）。视图数据由 report_html.build_html 组装；宏内不换行，空白与旧实现逐字节一致 -#}
+{%- macro rw_block(rw) -%}
+{%- if rw -%}<div class="rw"><div class="r bad"><span class="pill pill-fatal">{{ rw.bad_pill }}</span><q>{{ rw.before }}</q></div>
+{%- if rw.after %}<div class="r good"><span class="pill pill-ok">{{ rw.good_pill }}</span><q>{{ rw.after }}</q></div>{% endif -%}
+</div>{%- endif -%}
+{%- endmacro -%}
+{%- macro b_card(c) -%}
+<article class="card{{ " soft" if c.passed else "" }}"><div class="hd"><span class="code">{{ c.code }}</span><h3>{{ c.name }}</h3><span class="pts">{{ c.score }}<small>/{{ c.max }}</small>
+{%- if not c.unfixable %}　<span class="pill pill-ok">+{{ c.gain }}</span>{% endif %}</span></div><p><span class="lbl">判定依据</span>{{ c.evidence }}</p>
+{%- if c.suggestion %}<p><span class="lbl">整改建议</span>{{ c.suggestion }}</p>{% endif -%}
+{{ rw_block(c.rw) }}
+{%- if c.needs_review %}<div class="review">◆ 该项已标记人工复核</div>{% endif -%}
+{%- if c.unfixable %}<p><span class="lbl">说明</span>履历事实，改简历改不了——它影响「要不要投」，不影响「怎么改」。</p>{% endif -%}
+</article>
+{%- endmacro -%}
+{%- macro ac_table(rows) -%}
+<table class="t"><thead><tr><th class="m"></th><th>检查项</th><th>判定</th><th class="n">得分</th><th class="n">可补</th></tr></thead><tbody>
+{%- for t in rows %}<tr class="{{ "" if t.ok else "bad" }}"><td class="m">{{ "✓" if t.ok else "✕" }}</td><td>{{ t.name }}</td><td>{{ t.evidence }}</td><td class="n">{{ t.score }}/{{ t.max }}</td><td class="n">{{ t.gain }}</td></tr>{% endfor -%}
+</tbody></table>
+{%- endmacro -%}
+{%- macro passed_fold(items) -%}
+{%- if items -%}<details class="fold"><summary data-n="{{ items|length }}">✓ 已达标 {{ items|length }} 项</summary><ul class="list">
+{%- for it in items %}<li><span>✓</span><span>{{ it.code }} {{ it.name }}</span><b>{{ it.score }}/{{ it.max }}</b></li>{% endfor -%}
+</ul></details>{%- endif -%}
+{%- endmacro -%}
+{%- macro axis_section(s) -%}
+<section class="sec"><h2><span class="no">{{ s.no }}</span>{{ s.name }}<span class="sub">{{ s.desc }}</span></h2>
+{%- for b in s.blocks -%}
+{%- if b.kind == "table" %}{{ ac_table(b.rows) }}{% elif b.kind == "fold" %}{{ passed_fold(b.entries) }}{% elif b.kind == "card" %}{{ b_card(b.card) }}{% else %}<div class="tagbox">该轴各项均已达标。</div>{% endif -%}
+{%- endfor -%}
+</section>
+{%- endmacro -%}
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>简历量化诊断 · {{ file_name }} · {{ score }}/100</title>
+<style>{{ static("tokens.css") }}{{ static("dimension.css") }}</style>
+</head><body>
+<div class="sheet">
+
+  <header class="mast">
+    <div>
+      <h1>简历量化诊断报告</h1>
+      <div class="meta">
+        <b>{{ file_name }}</b>　｜　诊断时间 {{ now }}<br>
+        口径 <b>v3.0</b> 四轴制（机器可读 28 · 结构完整 15 · 成果表达 30 · 岗位匹配 21 = 94）
+      </div>
+    </div>
+    <div class="right">
+      <span class="pill pill-{{ judge.cls }}">{{ judge.text }}</span><br>
+      <span class="pill pill-brand" style="margin-top:var(--sp-2)">4 轴 · 25 项</span>
+    </div>
+  </header>
+  {% for a in alerts %}<div class="alert{{ " warn" if a.warn else "" }}">{{ a.text }}</div>{% endfor %}
+
+  <div class="layout">
+    <aside class="rail">
+      <div class="scorecard">
+        <div class="label">总分</div>
+        <div class="num">{{ score }}<span>/ 100</span></div>
+        <span class="pill pill-{{ gkey }}">{{ grade }}</span>
+        <div class="note">{{ note }}</div>
+        <div class="ruler-mini"><div class="track"></div><div class="seg s1"></div><div class="seg s2"></div><div class="seg s3"></div><div class="seg s4"></div><div class="now" style="left:{{ score }}%"></div><div class="tick" style="left:0;transform:none">0</div><div class="tick major" style="left:60%">60</div><div class="tick major" style="left:70%">70</div><div class="tick major" style="left:85%">85</div><div class="tick" style="left:100%;transform:translateX(-100%)">100</div></div>
+      </div>
+      <div class="axes">
+        <div class="hd">四轴得分</div>
+        {% for ax in axes -%}
+        {%- if ax.untested %}<div class="axis untested"><div class="row"><span class="name">{{ ax.name }}</span><span class="pts">未测</span></div><div class="bar"><u></u></div><div class="hint">未提交 JD · 可加价解锁</div></div>
+        {%- else %}<div class="axis"><div class="row"><span class="name">{{ ax.name }}</span><span class="pts"><b>{{ ax.score }}</b>/{{ ax.max }}</span></div><div class="bar"><i class="{{ ax.key }}" style="width:{{ ax.pct }}%"></i><span class="void" style="left:{{ ax.pct }}%;right:0"></span><u></u></div></div>{% endif -%}
+        {%- endfor %}
+        <div class="gate-legend"><s></s> 竖线 = 60% 及格线（机器可读低于此触发总分封顶）</div>
+      </div>
+      {% if hard %}<div class="tagbox"><b>岗位硬约束（不计分标签）</b>
+      {%- for it in hard %}<div><b>{{ it.name }}</b>：{{ it.evidence }}——履历事实，简历写什么都改不了；它影响「要不要投」，不影响「怎么改」。</div>{% endfor -%}
+      </div>{% endif %}{% if hints %}<div class="tagbox"><b>诊断提示（不计分）</b>
+      {%- for it in hints %}<div><b>{{ it.name }}</b>：{{ it.evidence }}{% if it.suggestion %}。建议：{{ it.suggestion }}{% endif %}——只给改写方向，不影响总分与分档。</div>{% endfor -%}
+      </div>{% endif %}{% if project_hint %}<div class="tagbox"><b>项目经验（不计分提示）</b><div>{{ project_hint }}</div></div>{% endif %}
+    </aside>
+
+    <main class="main">
+      <div class="verdict">
+        <div class="k">⚡ 15 秒诊断</div>
+        <p>{{ diagnosis }}</p>
+      </div>
+
+      <section class="sec">
+      {%- if queue -%}
+      <h2><span class="no">01</span>先修这 {{ queue|length }} 项<span class="sub">按回报排序：可补分 ÷ 修复耗时</span></h2><div class="queue">
+      {%- for q in queue %}<div class="qrow"><span class="rk">{{ q.rk }}</span><span class="t">{{ q.name }}<em>{{ q.fix }}</em></span><span class="qbar"><i style="width:{{ q.w }}%"></i></span><span class="gain">+{{ q.gain }}<small>{{ q.cost }}</small></span></div>{% endfor -%}
+      </div>
+      {%- else -%}
+      <h2><span class="no">01</span>先修清单<span class="sub">没有可快速回收的失分项</span></h2><div class="tagbox">四项基本盘都已到位，按具体条目做细节修缮即可。</div>
+      {%- endif -%}
+      </section>
+
+      {% for s in sections %}{{ axis_section(s) }}{% endfor %}{% if jd_body %}<section class="sec"><h2><span class="no">{{ summary_no }}</span>岗位匹配明细<span class="sub">{{ jd_desc }}</span></h2><div class="tagbox">{{ jd_body }}</div></section>{% endif %}
+
+      <section class="sec">
+        <h2><span class="no">{{ summary_no }}</span>顾问总评</h2>
+        {% if comment %}<div class="comment">{{ comment }}</div><div class="comment sign">—— 诊断顾问签字 {{ now }}</div>
+        {%- else %}<div class="comment">【复核位】LLM 生成 150–300 字总评草稿，人工修正后签字；指出这份简历在真实 HR 的 15 秒里会死在哪一句。</div>{% endif %}
+      </section>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <b>口径说明</b>：总分 = 四轴直加 ÷ 可得满分 × 100，机器可读得分率 &lt;60% 时封顶 60。
+    B 层语义判定由 LLM 抽取事实（有无量化 / 动词强弱 / 职责vs变化），分值仍按固定分档规则计算，
+    同一条标注必须能在原文中按序找到，否则作废。<br>
+    <b>免责声明</b>：本诊断为量化方法的模拟评估，基于公开的简历质量标准；并非任何企业 ATS 的内部算法或官方分数。
+  </footer>
+
+</div>
+</body></html>

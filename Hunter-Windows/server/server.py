@@ -20,10 +20,11 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import List, Optional, Union, get_args, get_origin
+from typing import Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -176,68 +177,68 @@ class _Model(BaseModel):
 
 
 class Experience(_Model):
-    company: Optional[str] = None
-    title: Optional[str] = None
-    department: Optional[str] = None     # 所在部门
-    start_date: Optional[str] = None
-    end_date: Optional[str] = None
-    team_size: Optional[str] = None      # 下属人数/团队规模
-    salary: Optional[str] = None         # 薪资
-    highlights: List[str] = Field(default_factory=list)  # 职责与业绩
+    company: str | None = None
+    title: str | None = None
+    department: str | None = None     # 所在部门
+    start_date: str | None = None
+    end_date: str | None = None
+    team_size: str | None = None      # 下属人数/团队规模
+    salary: str | None = None         # 薪资
+    highlights: list[str] = Field(default_factory=list)  # 职责与业绩
 
 
 class Education(_Model):
-    school: Optional[str] = None
-    degree: Optional[str] = None
-    major: Optional[str] = None
-    years: Optional[str] = None
-    school_tag: Optional[str] = None    # 学校标签：统招/211/985/双一流等
+    school: str | None = None
+    degree: str | None = None
+    major: str | None = None
+    years: str | None = None
+    school_tag: str | None = None    # 学校标签：统招/211/985/双一流等
 
 
 class Project(_Model):
-    name: Optional[str] = None
-    role: Optional[str] = None
-    description: Optional[str] = None
-    highlights: List[str] = Field(default_factory=list)
+    name: str | None = None
+    role: str | None = None
+    description: str | None = None
+    highlights: list[str] = Field(default_factory=list)
 
 
 class JobIntention(_Model):
-    desired_title: Optional[str] = None   # 期望职位
-    desired_city: Optional[str] = None    # 期望城市
-    salary: Optional[str] = None          # 期望薪资
-    availability: Optional[str] = None    # 到岗时间
+    desired_title: str | None = None   # 期望职位
+    desired_city: str | None = None    # 期望城市
+    salary: str | None = None          # 期望薪资
+    availability: str | None = None    # 到岗时间
 
 
 class Contact(_Model):
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    wechat: Optional[str] = None
-    other: Optional[str] = None
+    email: str | None = None
+    phone: str | None = None
+    wechat: str | None = None
+    other: str | None = None
 
 
 class CandidateProfile(_Model):
     page_type: str = "other"            # candidate | job | company | other
     name: str = ""
-    current_title: Optional[str] = None
-    current_company: Optional[str] = None
-    location: Optional[str] = None
-    gender: Optional[str] = None           # 性别
-    age: Optional[str] = None              # 年龄
-    degree: Optional[str] = None           # 最高学历
-    work_years: Optional[str] = None       # 工作年限
-    current_salary: Optional[str] = None   # 当前薪资
-    job_status: Optional[str] = None       # 求职状态
-    summary: Optional[str] = None
-    experience: List[Experience] = Field(default_factory=list)
-    education: List[Education] = Field(default_factory=list)
-    skills: List[str] = Field(default_factory=list)
-    self_evaluation: Optional[str] = None
-    projects: List[Project] = Field(default_factory=list)
-    job_intention: Optional[JobIntention] = None
-    contact: Optional[Contact] = None
-    languages: List[str] = Field(default_factory=list)
-    certifications: List[str] = Field(default_factory=list)
-    tags: List[str] = Field(default_factory=list)
+    current_title: str | None = None
+    current_company: str | None = None
+    location: str | None = None
+    gender: str | None = None           # 性别
+    age: str | None = None              # 年龄
+    degree: str | None = None           # 最高学历
+    work_years: str | None = None       # 工作年限
+    current_salary: str | None = None   # 当前薪资
+    job_status: str | None = None       # 求职状态
+    summary: str | None = None
+    experience: list[Experience] = Field(default_factory=list)
+    education: list[Education] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    self_evaluation: str | None = None
+    projects: list[Project] = Field(default_factory=list)
+    job_intention: JobIntention | None = None
+    contact: Contact | None = None
+    languages: list[str] = Field(default_factory=list)
+    certifications: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
 
 
 SYSTEM_PROMPT = (
@@ -339,18 +340,20 @@ def _chat_completion(messages: list, max_tokens: int = 16000) -> str:
         "response_format": {"type": "json_object"},
     }, ensure_ascii=False).encode("utf-8")
 
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise LLMError(f"LLM API 地址只支持 http/https：{url!r}")
     req = urllib.request.Request(url, data=body, method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("Authorization", f"Bearer {api_key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
+        with urllib.request.urlopen(req, timeout=180) as resp:  # nosemgrep: dynamic-urllib-use-detected — 上方已强制 http/https scheme
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = ""
         try:
             detail = e.read().decode("utf-8", "replace")[:300]
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
         if e.code == 401:
             raise LLMError("API Key 无效或未授权（401）。请到 http://127.0.0.1:8765/ 重新配置。", "auth")
@@ -412,7 +415,7 @@ def render_markdown(p: CandidateProfile, url: str, captured_at: str) -> str:
     label = {"candidate": "候选人", "job": "职位", "company": "公司", "other": "其他"}.get(
         p.page_type, p.page_type
     )
-    lines: List[str] = ["---", f"类型: {label}"]
+    lines: list[str] = ["---", f"类型: {label}"]
     if p.name:
         lines.append(f"姓名: {p.name}")
     if p.current_title:
@@ -714,7 +717,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", 0))
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._send_json({"error": "无法解析请求 JSON"}, 400)
 
         markdown = (payload.get("markdown") or "").strip()
@@ -727,7 +730,7 @@ class Handler(BaseHTTPRequestHandler):
         raw_markdown = markdown[:max_chars]
         cleaned = clean_markdown(raw_markdown)
 
-        base_url, model, api_key = get_llm_settings()
+        base_url, _model, api_key = get_llm_settings()
         if not api_key or not base_url:
             # 模式 B：未配置 Key → 存原文 + 待结构化提示包，不调 LLM
             raw_path = self._save_raw(payload, raw_markdown)
@@ -773,7 +776,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", 0))
             data = json.loads(self.rfile.read(length).decode("utf-8"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self._send_json({"error": "无法解析请求 JSON"}, 400)
 
         provider = (data.get("provider") or "").strip() or "deepseek"
@@ -857,18 +860,18 @@ def main():
     if sys.platform == "win32":
         # Windows 下用 pythonw 无控制台启动时，把输出写入日志文件
         try:
-            logf = open(os.path.join(BASE_DIR, "service.log"), "a", encoding="utf-8", buffering=1)
+            logf = open(os.path.join(BASE_DIR, "service.log"), "a", encoding="utf-8", buffering=1)  # noqa: SIM115  # 存活到进程结束的 stdout 重定向
             sys.stdout = sys.stderr = logf
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     try:
         sys.stdout.reconfigure(line_buffering=True)  # 重定向到文件时也即时输出日志
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
     host = CONFIG["host"]
     port = int(CONFIG["port"])
     httpd = ThreadingHTTPServer((host, port), Handler)
-    base_url, model, api_key = get_llm_settings()
+    _base_url, model, api_key = get_llm_settings()
     key_status = "已配置" if api_key else "未配置（仅存原文）"
     print(f"[Hunter] 服务已启动  http://{host}:{port}")
     print(f"[Hunter] 模型: {model}   Key: {key_status}   输出目录: {CONFIG['output_dir']}")

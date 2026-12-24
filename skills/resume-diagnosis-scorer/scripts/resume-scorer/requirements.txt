@@ -1,0 +1,7 @@
+# 版本锁定为 2026-11-17 实测全绿的组合（契约 / 回归 / golden）
+# 安装：python3 -m pip install -r requirements.txt
+jinja2==3.1.6          # 呈现层模板（scorer/templates/）
+markupsafe==3.0.3      # jinja2 的转义实现；引号写成 &#34; / &#39;（见 scorer/templating.py）
+pdfplumber==0.11.10    # PDF 解析（字坐标、页数、元数据）
+python-docx==1.2.0     # docx 解析
+pytest==9.1.1          # 契约测试（tests/）；check_contract.py 内部调用

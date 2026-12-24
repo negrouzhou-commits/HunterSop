@@ -10,7 +10,7 @@ from datetime import datetime
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(BASE, "server"))
-import server  # noqa: E402
+import server
 
 TARGETS = sys.argv[1:] or [
     "candidates/2026-12-09_125421-贺先生-华为技术有限公司.md",
@@ -19,7 +19,7 @@ TARGETS = sys.argv[1:] or [
 
 
 def split_frontmatter(text):
-    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
+    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.DOTALL)
     if m:
         return m.group(1), m.group(2)
     return "", text
@@ -33,9 +33,10 @@ def main():
         if not os.path.exists(path):
             print("跳过（不存在）:", rel)
             continue
-        raw = open(path, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as _fh:
+            raw = _fh.read()
         fm, body = split_frontmatter(raw)
-        m = re.search(r"^来源:\s*(.+)$", fm, re.M)
+        m = re.search(r"^来源:\s*(.+)$", fm, re.MULTILINE)
         url = m.group(1).strip() if m else ""
         print("重新结构化:", os.path.basename(path))
         try:

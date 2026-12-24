@@ -1,0 +1,63 @@
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+color:var(--ink);background:var(--paper);padding:var(--sp-6) var(--sp-4);
+line-height:1.5;font-size:10.5pt;letter-spacing:0;font-variant-numeric:tabular-nums;
+font-feature-settings:"palt";line-break:strict;overflow-wrap:anywhere;hyphens:none}
+.page{max-width:180mm;margin:0 auto}
+header{background:var(--paper);border-top:2px solid var(--brand);
+border-bottom:1px solid var(--rule);padding:var(--sp-4) 0;margin-bottom:var(--sp-5);
+display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-4);align-items:center}
+.score{font-size:24pt;font-weight:600;color:var(--ink)} .score small{font-size:9pt;color:var(--ink-2)}
+.grade{background:var(--band);border:1px solid var(--rule);border-radius:2px;
+padding:0 var(--sp-3);font-weight:600;font-size:9pt;color:var(--ink-2)}
+.meta{font-size:8.5pt;color:var(--ink-2);flex-basis:100%}
+.ax{position:relative;display:inline-flex;gap:var(--sp-2);align-items:center;font-size:9pt;
+border:1px solid var(--rule);border-radius:2px;padding:1px var(--sp-3);overflow:hidden}
+.ax i{position:absolute;left:0;bottom:0;height:2px;width:var(--w);background:var(--rule-strong)}
+.ax b{color:var(--ink);font-weight:600}
+.banner{background:var(--fatal-bg);border:1px solid var(--fatal);border-radius:2px;
+padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-4);font-size:10.5pt;font-weight:600;color:var(--fatal)}
+.strip{background:var(--paper);border:1px solid var(--rule);border-radius:2px;
+padding:var(--sp-4);margin-bottom:var(--sp-4)}
+.strip h2{font-size:12pt;margin-bottom:var(--sp-2)} .strip h2 small{color:var(--ink-2);font-weight:400}
+.note{display:flex;gap:var(--sp-3);align-items:baseline;padding:1mm 0;font-size:9pt;
+border-top:1px dashed var(--rule)}
+.note:first-of-type{border-top:0}
+.cd{flex:0 0 12mm;color:var(--ink-2);font-weight:600;font-size:9pt}
+.note span{flex:1 1 auto;min-width:0}
+.note em{flex:0 0 auto;max-width:42%;font-style:normal;color:var(--ink-2);text-align:right}
+.manuscript{background:var(--paper);border:1px solid var(--rule);border-radius:2px;
+padding:var(--sp-6) var(--sp-7)}
+/* 行首固定字形栏：有标记=被检查过；中性行留空占位 */
+.ln{display:grid;grid-template-columns:4.5mm 1fr;column-gap:var(--sp-2);
+align-items:baseline;font-size:10.5pt;padding:1mm var(--sp-2);border-radius:2px;color:var(--ink)}
+.glyph{font-size:10.5pt;font-weight:600;text-align:center;line-height:1;white-space:nowrap}
+.content{min-width:0}
+.ln.blank{display:block;height:2mm;padding:0}
+.ln.hard{background:var(--fatal-bg);border-left:3px solid var(--fatal)}
+.ln.soft{background:var(--warn-bg);border-left:2px solid var(--warn)}
+.ln.good{background:var(--ok-bg);border-left:1px solid var(--rule)}
+.ln.hard .glyph{color:var(--fatal)} .ln.soft .glyph{color:var(--warn)}
+.ln.good .glyph{color:var(--ok)}
+.pills{display:inline-flex;gap:var(--sp-2);margin-left:var(--sp-3);vertical-align:middle}
+.pill{display:inline-block;font-size:9pt;font-weight:600;border-radius:2px;
+padding:0 var(--sp-2);white-space:nowrap;line-height:1.6}
+.pill.hard{background:var(--fatal-bg);color:var(--fatal);border:1px solid var(--fatal)}
+.pill.soft{background:var(--warn-bg);color:var(--warn);border:1px dashed var(--warn)}
+.pill.good{background:var(--ok-bg);color:var(--ok);border:0}
+.advise{margin:1mm 0 1mm 6.5mm;font-size:9pt;color:var(--ink-2)}
+.rw{white-space:nowrap}
+.legend{font-size:9pt;color:var(--ink-2);margin:var(--sp-4) var(--sp-1);
+display:flex;gap:var(--sp-5);flex-wrap:wrap}
+footer{font-size:8.5pt;color:var(--ink-3);margin-top:var(--sp-4);text-align:center}
+@page{size:A4;margin:14mm 12mm}
+@page :first{margin-top:16mm}
+@media print{
+ body{background:var(--paper);padding:0} .page{max-width:100%}
+ .manuscript{border:0;padding:0}
+ .ln{font-size:9pt}
+ .strip,.manuscript,header,.ln,.note{break-inside:avoid}
+ .ln,.pill,.banner,.grade,.ax i{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .ln.hard{background:#E3E3E3} .ln.soft{background:#F0F0F0}
+ .pill.hard{background:#E3E3E3;color:var(--ink)} .pill.soft{background:#F0F0F0;color:var(--ink)}
+}

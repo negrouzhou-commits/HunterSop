@@ -60,6 +60,10 @@
 | `comm-note-structurer` | ④ | 沟通 → 动机/薪资/到岗/顾虑 4 字段 + 原话摘录 |
 | ↳ `hunter-interview-outline` | ④ 前置 | 猎头访谈提纲模板（recruiting-orchestrator/references）：30 分钟骨架 + 三道核验题 + 十条越界清单 |
 | `hunter-recommendation-report` | ⑤ | 7 模块推荐报告 docx（待核实标红） |
+| **可选** `candidate-profile` | ②/③ | 简历 → 结构化候选人档案（PDF / DOCX / 文本 / 网页） |
+| **可选** `resume-diagnosis-scorer` | ③ | 简历量化诊断评分（四轴评分体系） |
+| **可选** `sourcing-scout` | ② 前置 | 公开渠道寻访情报（公司定向 / 目标公司情报） |
+| **可选** `skillpay-onboarding` | 工具 | SkillPay 商户购买与安装技能 / 订单履约 |
 
 ## 安装 Skill 工作流
 
@@ -73,7 +77,9 @@ cp -R HunterSop/skills/. ~/.claude/skills/
 
 **运行环境**：`hunter-recommendation-report` 的 docx 渲染依赖 `python3` + `python-docx`；简历为 PDF 时需 `pypdf`（或平台自带读文件）。
 
-> 本工作流自包含（6 个 skill 覆盖全流程），无硬性外部 skill 依赖。`candidate-profile`、`resume-diagnosis-scorer` 为可选增强，非必需。
+> 本工作流 6 个核心 skill 覆盖全流程、自包含（无硬性外部 skill 依赖）；另附 4 个可选 skill：`candidate-profile`、`resume-diagnosis-scorer`、`sourcing-scout`、`skillpay-onboarding`。
+>
+> **质量检查**：`python3 scripts/skill_lint.py`、`python3 scripts/search_gate_check.py ...`、`ruff check .`（见 `ruff.toml`）→ 两份报告在 `docs/`。
 
 ## 目录结构
 
@@ -84,7 +90,7 @@ HunterSop/
 ├── LICENSE
 ├── 案件档案模板.md
 ├── 猎头AI工作流SOP-落地版.md
-├── skills/                   # 6 个 Skill 定义（复制到 ~/.claude/skills/ 使用）
+├── skills/                   # 10 个 Skill 定义：6 核心 + 4 可选（复制到 ~/.claude/skills/ 使用）
 │   ├── recruiting-orchestrator/
 │   │   └── references/                # 案件档案模板、猎头访谈提纲模板
 │   │       ├── case-memory-template.md
@@ -94,7 +100,13 @@ HunterSop/
 │   ├── match-scorer/
 │   ├── interview-prep/
 │   ├── comm-note-structurer/
-│   └── hunter-recommendation-report/
+│   ├── hunter-recommendation-report/
+│   ├── candidate-profile/               # 可选
+│   ├── resume-diagnosis-scorer/         # 可选
+│   ├── sourcing-scout/                  # 可选
+│   └── skillpay-onboarding/             # 可选
+├── ruff.toml                 # ruff：target py311 + 排除 vendor
+├── docs/                     # skill / 代码质量报告（2026-12-24）
 ├── extension/                # Chrome MV3 插件（抓取当前页正文）
 ├── server/                   # 本地服务（Claude 结构化 → candidates/*.md）
 ├── scripts/                  # 安装/卸载后台服务等脚本

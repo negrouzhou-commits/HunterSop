@@ -1,0 +1,10 @@
+:root{
+  /* 丙′ 定稿 token（唯一来源：视觉重构/DESIGN.md §2.1）；三份版式共用，勿在别处定义 */
+  --paper:#FFFFFF;--ink:#16181D;--ink-2:#52565E;--ink-3:#6E737B;
+  --rule:#DDE0E3;--rule-strong:#B9BDC2;--band:#F4F5F6;
+  --fatal:#7A1212;--fatal-bg:#D8C3BF;--warn:#6B4300;--warn-bg:#EBE2CE;
+  --ok:#4C6652;--ok-bg:#FFFFFF;
+  --brand:#0B3D6B;
+  --brand-mid:#3D6691;--brand-light:#A8BDD4;--brand-pale:#DDE8F1;
+  --sp-1:1mm;--sp-2:2mm;--sp-3:3mm;--sp-4:4mm;--sp-5:6.5mm;--sp-6:8.5mm;
+}

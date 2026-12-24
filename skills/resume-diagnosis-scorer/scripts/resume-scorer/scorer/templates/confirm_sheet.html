@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{
+  --ink:#1f2937; --muted:#4b5563; --line:#d1d5db; --bg:#f8fafc; --card:#ffffff;
+  --accent:#1d4ed8; --accent-weak:#dbeafe; --ok:#047857; --warn:#b45309; --warn-bg:#fef3c7;
+  --chip:#f3f4f6; --radius:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 140px}
+header h1{font-size:22px;margin:0 0 6px}
+header p{color:var(--muted);margin:0 0 4px;font-size:15px}
+.rule{margin:14px 0 0;padding:12px 14px;background:var(--accent-weak);border-radius:var(--radius);font-size:14px}
+.rule b{color:var(--ink)}
+.progress{margin:16px 0 4px;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.source{margin:18px 0;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px 16px}
+.source summary{cursor:pointer;font-weight:600}
+.src-note{font-size:13px;color:var(--muted);margin:8px 0}
+.src-line{padding:6px 8px;border-radius:8px;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.src-line.kind-heading{font-weight:700;margin-top:8px}
+.src-line.kind-company,.src-line.kind-contact{color:var(--muted);font-size:13px}
+.src-line.hit{background:#fef9c3;cursor:pointer;border-left:3px solid var(--accent)}
+.src-line.hit:hover{background:#fef08a}
+.src-line.hit:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.src-tag{font-weight:700;color:var(--accent);margin-right:6px}
+.ctx{margin-top:8px;font-size:13px;color:var(--muted)}
+.ctx summary{cursor:pointer;color:var(--ink);text-decoration:underline}
+.ctx-line{margin-top:4px;padding-left:8px;border-left:2px solid var(--line)}
+.ctx-line span{color:var(--accent);margin-right:6px}
+.locate{margin-top:6px}
+.card.flash{animation:flash 1.2s ease}
+@keyframes flash{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px var(--accent)}}
+.section-title{font-size:17px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.quote mark{background:#fef08a;color:var(--ink);padding:0 2px;border-radius:3px}
+.verb-pick{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.verb-chip{min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font:inherit;font-size:15px;cursor:pointer}
+.verb-chip.active{border-color:var(--accent);background:var(--accent-weak);color:var(--accent);font-weight:600}
+.verb-chip.keep{color:var(--muted)}
+.preview{margin-top:8px;padding:8px 10px;background:var(--bg);border-left:3px solid var(--line);font-size:14px;color:var(--muted);white-space:pre-wrap;word-break:break-word}
+.linkbtn{background:none;border:none;color:var(--muted);font-size:13px;text-decoration:underline;padding:6px 0;min-height:44px;cursor:pointer}
+.bar{height:6px;background:var(--line);border-radius:999px;overflow:hidden}
+.bar span{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:16px 0}
+.card-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.sid{font-weight:700;color:var(--accent);font-size:15px}
+.chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:999px;padding:2px 9px;font-size:12px;margin:0 4px 4px 0}
+.chip.warn{background:var(--warn-bg);color:var(--warn)}
+.quote{margin:0 0 12px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--bg);font-size:16px}
+.meta{margin:8px 0 0;font-size:14px;color:var(--muted)}
+.meta b{color:var(--ink);font-weight:600;margin-right:6px}
+.decide{display:flex;gap:10px;margin:14px 0 0}
+.decide label{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border:1px solid var(--line);border-radius:10px;cursor:pointer;user-select:none;background:#fff}
+.decide label:has(input:checked){border-color:var(--accent);background:var(--accent-weak);color:var(--accent);font-weight:600}
+.decide input{accent-color:var(--accent)}
+textarea{width:100%;margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:15px;resize:vertical;min-height:76px;background:#fff}
+textarea:disabled{background:var(--bg);color:var(--muted)}
+.hint{margin-top:8px;font-size:13px;min-height:20px}
+.hint.warn{color:var(--warn)}
+.hint.ok{color:var(--ok)}
+.reset{margin-top:8px;background:none;border:none;color:var(--muted);font-size:13px;text-decoration:underline;padding:6px 0;cursor:pointer}
+.done{display:none;margin:18px 0;padding:14px;border-radius:var(--radius);background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.done.show{display:block}
+.empty{padding:28px 18px;text-align:center;color:var(--muted);background:#fff;border:1px dashed var(--line);border-radius:var(--radius);margin:24px 0}
+footer{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(15,23,42,.06)}
+.foot-in{max-width:760px;margin:0 auto;padding:10px 14px;display:flex;gap:8px;align-items:center}
+.foot-in .sum{flex:1;min-width:100px;font-size:13px;color:var(--muted)}
+.btn{min-height:44px;padding:9px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.btn.ghost{background:#fff;color:var(--accent)}
+.btn.plain{background:#fff;color:var(--muted);border-color:var(--line);font-weight:400}
+.btn:focus-visible,textarea:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.show{opacity:1}
+details{font-size:13px;color:var(--muted)}
+.foot-links{max-width:760px;margin:0 auto;padding:0 14px 8px}
+details textarea{min-height:100px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+@media (max-width:520px){.foot-in .sum{font-size:12px}.btn{padding:8px 10px;font-size:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>简历改写确认单</h1>
+    <p>批次：<b id="batch"></b>　生成时间：<span id="generated"></span></p>
+    <div class="rule">
+      <b>按句子类型做两件事：</b>① 「需要你补事实」：选「改/不改」，要改的补上真实数字/事实，
+      没有数字可写「无」；② 「只换动词」：给这句话换个动作词，让它不像职责描述；数字和事实不变，也可以点「保留原动词」。
+      <b>没有你提供的数字，我们不会代写。</b>这个页面不联网、不上传，填写只保存在你这台设备；
+      随时可点上方「清空全部选择」清除。
+    </div>
+    <div class="progress">
+      <div id="progress" aria-live="polite"></div>
+      <button class="linkbtn" id="clear" type="button">清空全部选择</button>
+    </div>
+    <div class="bar"><span id="bar"></span></div>
+  </header>
+
+  <details class="source" id="source-box">
+    <summary>查看完整原文（候选句已标黄，点句子跳到对应卡片）</summary>
+    <p class="src-note">原文从你上传的文件里提取，版式以原件为准；这里只用于核对上下文。</p>
+    <div id="source-list"></div>
+  </details>
+
+  <main id="items"></main>
+  <div class="empty" id="empty" hidden>
+    当前没有需要你确认的改写句。这份简历的成果表达已达标，无需回复。
+  </div>
+  <div class="done" id="done" aria-live="polite"></div>
+</div>
+
+<footer>
+  <div class="foot-in">
+    <div class="sum" id="sum"></div>
+    <button class="btn" id="copy" type="button">复制回执</button>
+    <button class="btn ghost" id="download" type="button">下载</button>
+  </div>
+  <div class="foot-links">
+    <details>
+      <summary>查看确认回执（复制不出来时，长按文字全选复制；微信里建议用这条）</summary>
+      <textarea id="receipt" readonly aria-label="确认回执"></textarea>
+    </details>
+  </div>
+</footer>
+<div class="toast" id="toast" aria-live="polite"></div>
+
+<script>
+const DATA = __DATA__;
+const KEY = "resume-confirm:" + DATA.batch;
+const state = DATA.items.map(() => ({decision:"", fact:"", verb:""}));
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function hasNumber(s){
+  return /[0-9０-９]|[零〇一二两三四五六七八九十百千万亿]/.test(String(s||""));
+}
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify({items:state})); }catch(e){}
+}
+function restore(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return false;
+    const saved = JSON.parse(raw);
+    if(!saved || !Array.isArray(saved.items) || saved.items.length !== state.length) return false;
+    saved.items.forEach((it, i) => {
+      if(it && (it.decision === "改" || it.decision === "不改")) state[i].decision = it.decision;
+      if(it && typeof it.fact === "string") state[i].fact = it.fact;
+      if(it && typeof it.verb === "string") state[i].verb = it.verb;
+    });
+    return true;
+  }catch(e){ return false; }
+}
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), 2400);
+}
+function quoteHtml(it){
+  if(it.kind === "verb" && it.verb){
+    const idx = it.text.indexOf(it.verb);
+    if(idx >= 0){
+      return esc(it.text.slice(0, idx)) + '<mark>' + esc(it.verb) + '</mark>'
+        + esc(it.text.slice(idx + it.verb.length));
+    }
+  }
+  return esc(it.text);
+}
+function verbBody(it, i){
+  const chips = (it.candidates || []).map(v =>
+    '<button type="button" class="verb-chip" data-verb="' + esc(v) + '" data-i="' + i + '">' + esc(v) + '</button>'
+  ).join("");
+  return (it.why ? '<div class="meta"><b>为什么是这个词</b>' + esc(it.why) + '</div>' : '')
+    + '<div class="meta"><b>只换动词</b>给这句话换个动作词，让它不像职责描述；数字和事实不变，也可以保留原动词。</div>'
+    + '<div class="verb-pick" role="group" aria-label="' + esc(it.sid) + ' 选择替换动词">'
+    + chips
+    + '<button type="button" class="verb-chip keep" data-keep="' + i + '">保留原动词</button>'
+    + '</div>'
+    + '<div class="preview" data-preview="' + i + '" aria-live="polite"></div>'
+    + '<div class="hint" data-hint="' + i + '" aria-live="polite"></div>'
+    + '<button class="reset" type="button" data-reset="' + i + '">重置本条</button>';
+}
+function factBody(it, i){
+  return (it.direction ? '<div class="meta"><b>改写方向</b>' + esc(it.direction)
+        + (/XX/.test(it.direction) ? '<span class="chip warn" style="margin-left:6px">XX 是占位符，请换成你的真实数字</span>' : '')
+        + '</div>' : '')
+    + '<div class="decide" role="group" aria-label="' + esc(it.sid) + ' 改或不改">'
+    +   '<label><input type="radio" name="d' + i + '" value="改"> 改</label>'
+    +   '<label><input type="radio" name="d' + i + '" value="不改"> 不改</label>'
+    + '</div>'
+    + '<textarea data-i="' + i + '" placeholder="写下你的真实数字或事实，例如：带 8 人团队，年度合同额 200 万；没有可写「无」"></textarea>'
+    + '<div class="hint" data-hint="' + i + '" aria-live="polite"></div>'
+    + '<button class="reset" type="button" data-reset="' + i + '">重置本条</button>';
+}
+function cardHtml(it, i){
+  const chips = it.problems.map(p => '<span class="chip warn">' + esc(p) + '</span>').join("");
+  const nums = it.numbers.length
+    ? it.numbers.map(n => '<span class="chip">' + esc(n) + '</span>').join("")
+    : '<span class="chip">无</span>';
+  const ctx = (it.prev || it.next)
+    ? '<details class="ctx"><summary>看看前后文</summary>'
+      + (it.prev ? '<div class="ctx-line"><span>↑</span>' + esc(it.prev) + '</div>' : '')
+      + (it.next ? '<div class="ctx-line"><span>↓</span>' + esc(it.next) + '</div>' : '')
+      + '</details>'
+    : '';
+  return '<article class="card" data-i="' + i + '" data-sid="' + esc(it.sid) + '" data-kind="' + esc(it.kind) + '">'
+    + '<div class="card-head"><span class="sid">' + esc(it.sid) + '</span>' + chips + '</div>'
+    + '<p class="quote">' + quoteHtml(it) + '</p>'
+    + (it.block ? '<div class="meta"><b>出处</b>' + esc(it.block) + '</div>' : '')
+    + '<div class="meta"><b>原文已有数字</b>' + nums + '</div>'
+    + ctx
+    + (it.line_id ? '<button class="linkbtn locate" type="button" data-locate="' + esc(it.line_id) + '">在原文中查看</button>' : '')
+    + (it.kind === "verb" ? verbBody(it, i) : factBody(it, i))
+    + '</article>';
+}
+function renderSource(){
+  const box = document.getElementById("source-box");
+  const list = document.getElementById("source-list");
+  if(!box || !list) return;
+  if(!DATA.source || !DATA.source.length){ box.hidden = true; return; }
+  const sidByLine = {};
+  DATA.items.forEach(it => { if(it.line_id) sidByLine[it.line_id] = it.sid; });
+  list.innerHTML = DATA.source.map(x => {
+    const sid = sidByLine[x.id];
+    const cls = "src-line kind-" + esc(x.kind || "work") + (sid ? " hit" : "");
+    return '<div class="' + cls + '"'
+      + (sid ? ' data-sid="' + esc(sid) + '" data-line="' + esc(x.id) + '" role="button" tabindex="0"' : '')
+      + '>' + (sid ? '<span class="src-tag">' + esc(sid) + '</span>' : '') + esc(x.text) + '</div>';
+  }).join("");
+}
+function flash(el){
+  if(!el) return;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1200);
+}
+function reveal(el){
+  if(el && el.scrollIntoView) el.scrollIntoView({block:"center", behavior:"smooth"});
+}
+function locateCard(sid){
+  const card = document.querySelector('.card[data-sid="' + sid + '"]');
+  flash(card); reveal(card);
+}
+function locateSource(lineId){
+  const box = document.getElementById("source-box");
+  if(box && "open" in box) box.open = true;
+  const el = document.querySelector('.src-line[data-line="' + lineId + '"]');
+  flash(el); reveal(el);
+}
+function render(){
+  document.getElementById("batch").textContent = DATA.batch;
+  document.getElementById("generated").textContent = DATA.generated;
+  renderSource();
+  const facts = [], verbs = [];
+  DATA.items.forEach((it, i) => (it.kind === "verb" ? verbs : facts).push([it, i]));
+  let html = "";
+  if(facts.length){
+    html += '<h2 class="section-title">需要你补事实（' + facts.length + ' 条）</h2>'
+      + facts.map(x => cardHtml(x[0], x[1])).join("");
+  }
+  if(verbs.length){
+    html += '<h2 class="section-title">只换动词（数字和事实不变，' + verbs.length + ' 条）</h2>'
+      + verbs.map(x => cardHtml(x[0], x[1])).join("");
+  }
+  document.getElementById("items").innerHTML = html;
+  if(!DATA.items.length){
+    document.getElementById("empty").hidden = false;
+    document.getElementById("copy").disabled = true;
+    document.getElementById("download").disabled = true;
+    document.getElementById("clear").disabled = true;
+  }
+  DATA.items.forEach((it, i) => refreshCard(i));
+  refreshGlobal();
+}
+function hintFor(it, st){
+  if(it.kind === "verb"){
+    if(!st.decision) return {text:"请选择一个替换动词，或点「保留原动词」。", cls:""};
+    if(st.decision === "不改") return {text:"已保留原动词，这句保持原样。", cls:""};
+    return {text:"已选「" + st.verb + "」；数字和事实不变。", cls:"ok"};
+  }
+  if(!st.decision) return {text:"请选择「改」或「不改」", cls:""};
+  if(st.decision === "不改") return st.fact.trim()
+    ? {text:"已选不改；填写的事实不会用于改写。", cls:""}
+    : {text:"已选不改，这条保持原样。", cls:""};
+  if(st.fact.trim()){
+    if(!hasNumber(st.fact) && !it.numbers.length)
+      return {text:"已记录；这段里没看到数字，改完仍可能被判「无量化」。", cls:"warn"};
+    return {text:"已记录，书写时按你的原话保留，不做换算或取整。", cls:"ok"};
+  }
+  if(it.numbers.length) return {text:"可以直接用原文里的数字改写，也可以再补充。", cls:"ok"};
+  return {text:"这条没有数字，改写后仍可能被判「无量化」；可直接写「无」继续。", cls:"warn"};
+}
+function refreshHint(i){
+  const card = document.querySelector('.card[data-i="' + i + '"]');
+  if(!card) return;
+  const hint = hintFor(DATA.items[i], state[i]);
+  const h = card.querySelector(".hint");
+  h.textContent = hint.text; h.className = "hint " + hint.cls;
+}
+function refreshCard(i){
+  const card = document.querySelector('.card[data-i="' + i + '"]');
+  if(!card) return;
+  const st = state[i], it = DATA.items[i];
+  card.querySelectorAll('input[type="radio"]').forEach(r => { r.checked = (r.value === st.decision); });
+  const ta = card.querySelector("textarea");
+  if(ta){
+    ta.value = st.fact;
+    ta.disabled = (st.decision === "不改");
+  }
+  if(it.kind === "verb"){
+    card.querySelectorAll(".verb-chip").forEach(b => {
+      const active = (b.dataset.verb && st.decision === "改" && b.dataset.verb === st.verb)
+        || (b.hasAttribute("data-keep") && st.decision === "不改");
+      b.classList.toggle("active", active);
+    });
+    const pv = card.querySelector("[data-preview]");
+    if(pv) pv.textContent = "预览：" + ((st.decision === "改" && st.verb) ? it.text.replace(it.verb, st.verb) : it.text);
+  }
+  refreshHint(i);
+}
+function allDecided(){ return DATA.items.length > 0 && state.every(s => s.decision); }
+function counts(){
+  const decided = state.filter(s => s.decision).length;
+  const yes = state.filter(s => s.decision === "改").length;
+  const no = state.filter(s => s.decision === "不改").length;
+  const facts = DATA.items.filter((it, i) => it.kind !== "verb"
+    && state[i].decision === "改" && state[i].fact.trim()).length;
+  const verbs = DATA.items.filter((it, i) => it.kind === "verb"
+    && state[i].decision === "改" && state[i].verb).length;
+  return {decided, yes, no, facts, verbs, total: DATA.items.length};
+}
+function refreshGlobal(){
+  const c = counts();
+  const p = document.getElementById("progress");
+  p.textContent = DATA.items.length
+    ? "已选 " + c.decided + " / " + c.total + " 条" + (allDecided() ? "（全部完成）" : "")
+    : "";
+  document.getElementById("bar").style.width = c.total ? (c.decided / c.total * 100) + "%" : "100%";
+  const done = document.getElementById("done");
+  if(allDecided()){
+    done.textContent = "全部完成：" + c.yes + " 条要改（补数字 " + c.facts + " / 换动词 " + c.verbs + "）"
+      + " / " + c.no + " 条不改。请点「复制回执」发回顾问。";
+    done.classList.add("show");
+  }else{
+    done.classList.remove("show");
+    const left = c.total - c.decided;
+    if(left > 0) done.textContent = "";
+  }
+  document.getElementById("sum").textContent = c.total
+    ? ((c.total - c.decided) > 0
+        ? "还有 " + (c.total - c.decided) + " 条未选，未选按「不改」处理；已补数字 " + c.facts
+          + " 条、已选动词 " + c.verbs + " 条。"
+        : "已全部选择：" + c.yes + " 条要改 / " + c.no + " 条不改；已补数字 " + c.facts
+          + " 条、已选动词 " + c.verbs + " 条。")
+    : "";
+  document.getElementById("receipt").value = receiptText();
+  save();
+}
+function receiptText(){
+  const lines = [DATA.batch];
+  DATA.items.forEach((it, i) => {
+    const st = state[i];
+    let decision = st.decision || "不改";
+    let payload = "";
+    if(it.kind === "verb"){
+      if(decision === "改" && st.verb){
+        payload = "verb=" + st.verb;
+      }else if(decision === "改"){
+        decision = "不改";           // 选了改却没选动词：按不改处理，避免空改动
+      }
+    }else if(decision === "改" && st.fact.trim()){
+      payload = st.fact.trim().replace(/\s+/g, " ").replace(/\|/g, "｜");
+    }
+    lines.push(it.sid + "|" + decision + "|" + payload);
+  });
+  return lines.join("\n");
+}
+function isWeChat(){
+  return /MicroMessenger/i.test((navigator && navigator.userAgent) || "");
+}
+function openReceipt(selectText){
+  const det = document.querySelector("footer details");
+  if(det) det.open = true;
+  const ta = document.getElementById("receipt");
+  if(!ta) return ta;
+  if(selectText){
+    try{
+      ta.readOnly = false;
+      ta.focus();
+      ta.select();
+      if(ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+    }catch(e){}
+  }
+  try{ if(ta.scrollIntoView) ta.scrollIntoView({block: "center"}); }catch(e){}
+  return ta;
+}
+async function copyReceipt(){
+  const text = receiptText();
+  if(isWeChat()){
+    // 微信内置浏览器里 Clipboard API 可能「成功返回但没有真的写进系统剪贴板」，
+    // 因此不信任它：走 execCommand，并把回执展开选中，提示长按拷贝兜底。
+    let ok = false;
+    const ta = openReceipt(true);
+    try{
+      if(ta){
+        ta.readOnly = false;
+        ta.select();
+        if(ta.setSelectionRange) ta.setSelectionRange(0, ta.value.length);
+        ok = document.execCommand("copy");
+        ta.readOnly = true;
+      }
+    }catch(e){}
+    toast(ok ? "已复制；若聊天里粘贴为空，请长按下方回执文字点「拷贝」"
+             : "请长按下方回执文字，全选后点「拷贝」");
+    return;
+  }
+  try{
+    await navigator.clipboard.writeText(text);
+    toast("已复制，请粘贴回聊天发给顾问");
+    return;
+  }catch(e){}
+  let ok = false;
+  try{
+    const ta = document.getElementById("receipt");
+    const ro = ta.readOnly;
+    ta.readOnly = false; ta.focus(); ta.select();
+    ok = document.execCommand("copy");
+    ta.readOnly = ro;
+  }catch(e){}
+  if(!ok) openReceipt(true);
+  toast(ok ? "已复制，请粘贴回聊天发给顾问"
+           : "复制失败：已展开回执，请长按文字全选复制");
+}
+function downloadReceipt(){
+  try{
+    const blob = new Blob([receiptText()], {type:"text/plain;charset=utf-8"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "确认回执_" + DATA.batch + ".txt";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("已下载回执文件");
+  }catch(e){
+    toast("下载不可用，请展开下方回执手动复制");
+  }
+}
+let clearArmed = false, clearTimer = null;
+function clearAll(btn){
+  if(!clearArmed){
+    clearArmed = true;
+    btn.textContent = "再点一次确认清空";
+    clearTimer = setTimeout(() => {
+      clearArmed = false; btn.textContent = "清空全部选择";
+    }, 3000);
+    return;
+  }
+  clearTimeout(clearTimer); clearArmed = false; btn.textContent = "清空全部选择";
+  state.forEach(s => { s.decision = ""; s.fact = ""; s.verb = ""; });
+  try{ localStorage.removeItem(KEY); }catch(e){}
+  DATA.items.forEach((it, i) => refreshCard(i));
+  refreshGlobal();
+  toast("已清空全部选择");
+}
+document.getElementById("items").addEventListener("change", e => {
+  const r = e.target.closest('input[type="radio"]');
+  if(!r) return;
+  const i = Number(r.closest(".card").dataset.i);
+  state[i].decision = r.value;
+  refreshCard(i); refreshGlobal();
+});
+document.getElementById("items").addEventListener("input", e => {
+  if(!e.target.matches("textarea")) return;
+  const i = Number(e.target.dataset.i);
+  state[i].fact = e.target.value;
+  refreshHint(i); refreshGlobal();
+});
+document.getElementById("items").addEventListener("click", e => {
+  const loc = e.target.closest("[data-locate]");
+  if(loc){ locateSource(loc.dataset.locate); return; }
+  const chip = e.target.closest(".verb-chip");
+  if(chip){
+    const i = Number(chip.closest(".card").dataset.i);
+    if(chip.hasAttribute("data-keep")){
+      state[i].decision = "不改"; state[i].verb = "";
+    }else{
+      state[i].decision = "改"; state[i].verb = chip.dataset.verb;
+    }
+    refreshCard(i); refreshGlobal();
+    return;
+  }
+  const b = e.target.closest("[data-reset]");
+  if(!b) return;
+  const i = Number(b.dataset.reset);
+  state[i].decision = ""; state[i].fact = ""; state[i].verb = "";
+  refreshCard(i); refreshGlobal();
+});
+document.getElementById("source-list").addEventListener("click", e => {
+  const hit = e.target.closest(".src-line.hit");
+  if(hit) locateCard(hit.dataset.sid);
+});
+document.getElementById("source-list").addEventListener("keydown", e => {
+  if(e.key !== "Enter" && e.key !== " ") return;
+  const hit = e.target.closest(".src-line.hit");
+  if(!hit) return;
+  e.preventDefault();
+  locateCard(hit.dataset.sid);
+});
+document.getElementById("copy").addEventListener("click", copyReceipt);
+document.getElementById("download").addEventListener("click", downloadReceipt);
+document.getElementById("clear").addEventListener("click", e => clearAll(e.currentTarget));
+
+const restored = restore();
+render();
+if(restored && state.some(s => s.decision || s.fact)){ toast("已恢复上次填写"); }
+</script>
+</body>
+</html>

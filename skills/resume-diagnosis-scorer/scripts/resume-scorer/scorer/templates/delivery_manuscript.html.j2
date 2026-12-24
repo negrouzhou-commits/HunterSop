@@ -1,0 +1,10 @@
+{#- 交付版稿件长卷片段：主模板 include；report_delivery._manuscript 也单独渲染它（契约直接检查这段 HTML） -#}
+{%- macro card(c) -%}
+<div class="{{ c.cls }}"><span class="glyph">{{ c.glyph }}</span><div class="cbody"><div class="ctext">{{ c.text }}</div><div class="cpills">
+{%- for p in c.pills %}<span class="pill {{ p.sev }}">{{ p.text }}</span>{% endfor -%}
+{%- if c.advise %}<div class="advise">{% for a in c.advise %}<span class="rw">✎ {{ a }}</span>{% endfor %}</div>{% endif -%}
+</div></div></div>
+{%- endmacro -%}
+<div class="mhead">全文 <b>{{ ms.n_total }}</b> 行已逐行检查，以下 <b>{{ ms.n_marked }}</b> 行需要改；未列出的行没有硬伤或弱项。</div>
+    {%- for sc in ms.sections %}<div class="secgrp"><div class="sectitle">{{ sc.title }}</div>{% for c in sc.cards %}{{ card(c) }}{% endfor %}{% if sc.gcount %}<div class="okline">另有 {{ sc.gcount }} 行已达标（✓ 量化达标）</div>{% endif %}</div>{% endfor -%}
+    <div class="legend"><span>✕ 硬伤 {{ ms.n_hard }} 处</span><span>! 弱项 {{ ms.n_soft }} 处</span><span>✓ 达标 {{ ms.n_good }} 条</span><span>✎ = 改写方向（只给方向，不给带数字的成品句）</span></div>

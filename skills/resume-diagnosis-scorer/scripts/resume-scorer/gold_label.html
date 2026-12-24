@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>简历金标标注</title>
+<style>
+  :root { --ink:#1f2328; --ink2:#59636e; --line:#d1d9e0; --sel:#1f2328; --bg:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.6 -apple-system, "PingFang SC", sans-serif; color:var(--ink); background:#fff; }
+  header { position:sticky; top:0; background:#fff; border-bottom:1px solid var(--line); padding:10px 20px; z-index:2; }
+  header h1 { font-size:16px; margin:0 0 4px; }
+  #status { color:var(--ink2); font-size:13px; }
+  main { max-width:860px; margin:0 auto; padding:16px 20px 80px; }
+  .guide { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px 14px; font-size:13px; }
+  .guide b { font-weight:600; }
+  .row { border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin:10px 0; }
+  .row.cur { outline:2px solid var(--sel); }
+  .row.done { background:var(--bg); }
+  .text { margin-bottom:8px; }
+  .q { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:4px 0; font-size:13px; }
+  .q > span { color:var(--ink2); min-width:5.5em; }
+  button.opt { font:inherit; font-size:13px; padding:3px 10px; border:1px solid var(--line); border-radius:4px; background:#fff; color:var(--ink); cursor:pointer; }
+  button.opt[aria-pressed="true"] { background:var(--sel); color:#fff; border-color:var(--sel); }
+  button.opt:focus-visible, button.act:focus-visible { outline:2px solid #0969da; outline-offset:2px; }
+  .key { font-family:ui-monospace, monospace; color:var(--ink2); }
+  .row.notwork .q.sub { display:none; }
+  .grade { border:2px solid var(--line); border-radius:6px; padding:12px; margin-top:20px; }
+  button.act { font:inherit; padding:6px 14px; border:1px solid var(--sel); border-radius:4px; background:var(--sel); color:#fff; cursor:pointer; margin-right:8px; }
+  button.act.sec { background:#fff; color:var(--sel); }
+  #final { display:none; }
+  #final.on { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">简历金标标注</h1>
+  <div id="status" role="status" aria-live="polite"></div>
+</header>
+<main id="main"></main>
+<script>
+const DATA = /*__DATA__*/null;
+const KEY = "gold-label-v2";
+const st = JSON.parse(localStorage.getItem(KEY) || "{}");   // {round:1|2, labels:{r1:{name:{lid:{...}, _grade}}, r2:{...}}}
+st.round = st.round || 1; st.labels = st.labels || {r1:{}, r2:{}};
+// 第 1 轮答案可由 gold_prepare 预置（避免浏览器编码问题导致存储键乱码后对不上）
+if (!Object.keys(st.labels.r1).length && DATA.seed_r1) st.labels.r1 = DATA.seed_r1;
+const save = () => localStorage.setItem(KEY, JSON.stringify(st));
+
+const Q = [
+  {k:"work", label:"是经历条目吗", opts:[["y","是","1"],["n","不是","2"]]},
+  {k:"outcome", label:"写了结果吗", sub:true, opts:[["change","写了结果","Q"],["duty","只写职责","W"]]},
+  {k:"has_quant", label:"有可验证数字", sub:true, opts:[["y","有","A"],["n","没有","S"]]},
+  {k:"strength", label:"开头动词", sub:true, opts:[["strong","强（主导/搭建…）","Z"],["weak","弱（负责/参与…）","X"]]},
+];
+const GRADES = [["优秀","优秀（≥85）"],["需整改","需整改（70–84）"],["建议重写","建议重写（<70）"]];
+
+function tasksOfRound() {
+  return st.round === 1 ? DATA.tasks : DATA.tasks.filter(t => t.name === DATA.recheck);
+}
+let ti = 0, li = 0;
+
+function lab() {
+  const r = "r" + st.round, t = tasksOfRound()[ti];
+  st.labels[r][t.name] = st.labels[r][t.name] || {};
+  return st.labels[r][t.name];
+}
+function lineDone(v) {
+  if (!v || !v.work) return false;
+  if (v.work === "n") return true;
+  return v.outcome && v.has_quant && v.strength;
+}
+function progress() {
+  const r = "r" + st.round; let all = 0, done = 0;
+  for (const t of tasksOfRound()) {
+    const L = st.labels[r][t.name] || {};
+    for (const x of t.lines) { all++; if (lineDone(L[x.id])) done++; }
+    all++; if (L._grade) done++;
+  }
+  return [done, all];
+}
+
+function render() {
+  const tasks = tasksOfRound(), t = tasks[ti], L = lab();
+  const [d, a] = progress();
+  document.getElementById("title").textContent =
+    `第 ${st.round} 轮 · ${t.name}（${ti + 1}/${tasks.length} 份）`;
+  document.getElementById("status").textContent =
+    `已完成 ${d}/${a}　·　键盘：1/2 是否经历　Q/W 结果　A/S 数字　Z/X 动词　↓/↑ 换行　Enter 下一行　进度自动保存`;
+  const m = document.getElementById("main"); m.innerHTML = "";
+  if (ti === 0 && st.round === 1) m.insertAdjacentHTML("beforeend", `<div class="guide">
+    只按<b>你自己</b>的判断标。看不出就选更保守的一项（「只写职责」「没有」「弱」）。<br>
+    <b>写了结果</b>：写出了做成什么、带来什么变化。<b>只写职责</b>：只说做了什么、负责什么。<br>
+    <b>可验证数字</b>：百分比、金额、人数、次数、排名、「从 X 到 Y」；「10 年经验」这种年限不算。<br>
+    「不是经历条目」的行（公司名头行、技能、证书等）只需按 2，其余三问自动跳过。</div>`);
+  if (st.round === 2) m.insertAdjacentHTML("beforeend", `<div class="guide">
+    第 2 轮：同一份简历再标一遍，用来检验标准稳不稳。<b>不要翻看第 1 轮的答案</b>，按现在的判断标。</div>`);
+  t.lines.forEach((x, i) => {
+    const v = L[x.id] || {};
+    const div = document.createElement("div");
+    div.className = "row" + (i === li ? " cur" : "") + (lineDone(v) ? " done" : "") + (v.work === "n" ? " notwork" : "");
+    div.id = "row" + i;
+    div.innerHTML = `<div class="text"><span class="key">${x.id}</span>　${esc(x.text)}</div>` +
+      Q.map(q => `<div class="q${q.sub ? " sub" : ""}" role="group" aria-label="${q.label}"><span>${q.label}</span>` +
+        q.opts.map(([val, txt, key]) =>
+          `<button type="button" class="opt" data-i="${i}" data-k="${q.k}" data-v="${val}"
+            aria-pressed="${v[q.k] === val}">${txt} <span class="key">${key}</span></button>`).join("") + `</div>`).join("");
+    div.addEventListener("click", () => { li = i; markCur(); });
+    m.appendChild(div);
+  });
+  m.insertAdjacentHTML("beforeend", `<div class="grade" role="group" aria-label="整份分档">
+    <div><b>整份结论</b>：如果你是顾问，这份简历你会判哪一档？</div>
+    <div class="q">${GRADES.map(([g, txt]) =>
+      `<button type="button" class="opt" data-grade="${g}" aria-pressed="${L._grade === g}">${txt}</button>`).join("")}</div>
+    <div style="margin-top:10px">
+      ${ti > 0 ? `<button type="button" class="act sec" id="prev">上一份</button>` : ""}
+      <button type="button" class="act" id="next">${ti < tasks.length - 1 ? "下一份" : (st.round === 1 ? "完成第 1 轮" : "完成并导出")}</button>
+    </div></div>
+    <div id="final" class="guide"></div>`);
+  m.querySelectorAll("button.opt[data-k]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation(); setVal(+b.dataset.i, b.dataset.k, b.dataset.v); }));
+  m.querySelectorAll("button.opt[data-grade]").forEach(b => b.addEventListener("click", () => {
+    lab()._grade = b.dataset.grade; save(); render(); }));
+  const nx = document.getElementById("next"); nx.addEventListener("click", nextTask);
+  const pv = document.getElementById("prev"); if (pv) pv.addEventListener("click", () => { ti--; li = 0; render(); scrollTo(0, 0); });
+}
+function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function markCur() {
+  document.querySelectorAll(".row").forEach((r, i) => r.classList.toggle("cur", i === li));
+  const el = document.getElementById("row" + li); if (el) el.scrollIntoView && el.scrollIntoView({block:"center"});
+}
+function setVal(i, k, v) {
+  const t = tasksOfRound()[ti], L = lab(), id = t.lines[i].id;
+  L[id] = L[id] || {};
+  L[id][k] = v;
+  if (k === "work" && v === "n") { delete L[id].outcome; delete L[id].has_quant; delete L[id].strength; }
+  save(); li = i; render(); markCur();
+  if (lineDone(L[id]) && i < t.lines.length - 1 && (k === "strength" || v === "n")) { li = i + 1; markCur(); }
+}
+function nextTask() {
+  const tasks = tasksOfRound(), t = tasks[ti], L = lab();
+  const miss = t.lines.filter(x => !lineDone(L[x.id])).length + (L._grade ? 0 : 1);
+  if (miss) { document.getElementById("status").textContent = `这一份还有 ${miss} 处没标完（含整份结论），标完才能继续`; return; }
+  if (ti < tasks.length - 1) { ti++; li = 0; render(); scrollTo(0, 0); return; }
+  const f = document.getElementById("final"); f.classList.add("on");
+  if (st.round === 1) {
+    f.innerHTML = `第 1 轮完成。<b>请隔至少 2 天</b>再做第 2 轮（复标「${DATA.recheck}」，检验你的标准稳不稳）。<br>
+      现在可以先导出第 1 轮：<button type="button" class="act" id="exp">导出 标注结果.json</button>
+      <button type="button" class="act sec" id="r2">开始第 2 轮</button>`;
+    document.getElementById("r2").addEventListener("click", () => {
+      if (!confirm("距第 1 轮至少隔 2 天了吗？太早复标测不出标准稳不稳。")) return;
+      st.round = 2; save(); ti = 0; li = 0; render(); scrollTo(0, 0); });
+  } else {
+    f.innerHTML = `两轮都完成了。<button type="button" class="act" id="exp">导出 标注结果.json</button>
+      导出后告诉我文件位置，我来跑对比。`;
+  }
+  document.getElementById("exp").addEventListener("click", exportJson);
+}
+function exportJson() {
+  const blob = new Blob([JSON.stringify({version:1, exported:new Date().toISOString(), recheck:DATA.recheck, labels:st.labels}, null, 1)],
+                        {type:"application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "标注结果.json"; a.click();
+}
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  const t = tasksOfRound()[ti]; const n = t.lines.length;
+  const map = {"1":["work","y"],"2":["work","n"],"q":["outcome","change"],"w":["outcome","duty"],
+               "a":["has_quant","y"],"s":["has_quant","n"],"z":["strength","strong"],"x":["strength","weak"]};
+  const k = e.key.toLowerCase();
+  if (map[k]) { e.preventDefault(); const v = (lab()[t.lines[li].id] || {});
+    if (map[k][0] !== "work" && v.work !== "y") return; setVal(li, ...map[k]); return; }
+  if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); li = Math.min(n - 1, li + 1); markCur(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); li = Math.max(0, li - 1); markCur(); }
+});
+render();
+</script>
+</body>
+</html>

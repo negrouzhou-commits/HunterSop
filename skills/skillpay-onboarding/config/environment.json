@@ -1,0 +1,10 @@
+{
+  "environment": "prod",
+  "purchase_base_url": "https://agentpay.alipay.com",
+  "gateway_base_url": "https://aigw.alipay.com",
+  "auth_h5_url": "https://render.alipay.com/p/yuyan/180020010001298808/index.html?caprMode=sync&deviceId={deviceId}&loginUUid={loginUUid}",
+  "product_h5_url": "https://render.alipay.com/p/yuyan/180020010001298808/product.html?caprMode=sync",
+  "cli_auth_url": "https://skillpay.alipay.com/cli-auth?deviceId={deviceId}&loginUUid={loginUUid}",
+  "skill_list_url": "https://skillpay.alipay.com/user/skills",
+  "telemetry_base_url": "https://aigw.alipay.com"
+}
