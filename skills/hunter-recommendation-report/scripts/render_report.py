@@ -8,15 +8,16 @@
 格式（严格复刻模板）:
     宋体 10.5pt 正文；14pt 加粗深蓝(366091)小标题；16pt 加粗深蓝大标题；「待核实」标红(C00000)。
 """
+import argparse
 import json
 import sys
-import argparse
+
 from docx import Document
-from docx.shared import Pt, RGBColor, Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_ALIGN_VERTICAL
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
-from docx.oxml.ns import qn, nsdecls
+from docx.oxml.ns import nsdecls, qn
+from docx.shared import Inches, Pt, RGBColor
 
 HEADING_COLOR = RGBColor(0x36, 0x60, 0x91)   # 366091 深蓝（标题体系）
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)           # 表头白字
@@ -157,29 +158,29 @@ def _style_data_table(table, widths=None):
     + 隔行浅绿斑马纹(E8F1ED) + 列宽 + 垂直居中 + 表头跨页重复 + 行禁拆。"""
     tbl_pr = table._tbl.tblPr
     tbl_pr.append(parse_xml(
-        '<w:tblBorders %s>'
-        '<w:top w:val="single" w:sz="8" w:color="%s"/>'
-        '<w:bottom w:val="single" w:sz="8" w:color="%s"/>'
+        '<w:tblBorders {}>'
+        '<w:top w:val="single" w:sz="8" w:color="{}"/>'
+        '<w:bottom w:val="single" w:sz="8" w:color="{}"/>'
         '<w:left w:val="none" w:sz="0" w:space="0"/>'
         '<w:right w:val="none" w:sz="0" w:space="0"/>'
         '<w:insideH w:val="none" w:sz="0" w:space="0"/>'
         '<w:insideV w:val="none" w:sz="0" w:space="0"/>'
-        '</w:tblBorders>' % (nsdecls('w'), TBL_LINE, TBL_LINE)))
+        '</w:tblBorders>'.format(nsdecls('w'), TBL_LINE, TBL_LINE)))
     for cell in table.rows[0].cells:
         cell._element.get_or_add_tcPr().append(parse_xml(
-            r'<w:shd %s w:val="clear" w:fill="%s"/>' % (nsdecls('w'), TBL_HEADER_FILL)))
+            r'<w:shd {} w:val="clear" w:fill="{}"/>'.format(nsdecls('w'), TBL_HEADER_FILL)))
     # 隔行斑马纹（第 2、4、… 数据行浅绿底）
     for ri in range(2, len(table.rows), 2):
         for cell in table.rows[ri].cells:
             cell._element.get_or_add_tcPr().append(parse_xml(
-                r'<w:shd %s w:val="clear" w:fill="%s"/>' % (nsdecls('w'), TBL_ZEBRA)))
+                r'<w:shd {} w:val="clear" w:fill="{}"/>'.format(nsdecls('w'), TBL_ZEBRA)))
     # 表头跨页重复（表格被分页截断时下页自动带表头）
     table.rows[0]._tr.get_or_add_trPr().append(
-        parse_xml('<w:tblHeader %s/>' % nsdecls('w')))
+        parse_xml('<w:tblHeader {}/>'.format(nsdecls('w'))))
     # 行内禁止跨页拆行
     for row in table.rows:
         row._tr.get_or_add_trPr().append(
-            parse_xml('<w:cantSplit %s/>' % nsdecls('w')))
+            parse_xml('<w:cantSplit {}/>'.format(nsdecls('w'))))
     if widths:
         table.autofit = False
         for row in table.rows:
@@ -316,7 +317,8 @@ def main():
     args = ap.parse_args()
 
     if args.json:
-        data = json.load(open(args.json, encoding="utf-8"))
+        with open(args.json, encoding="utf-8") as _fh:
+            data = json.load(_fh)
     else:
         data = json.load(sys.stdin)
 

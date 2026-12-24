@@ -1,6 +1,6 @@
 ---
 name: recruiting-orchestrator
-description: 猎头招聘流程主控 skill。负责「读案件档案 → 判断阶段 → 路由到对应 skill → Eval 验收 → 写回档案」的四步门禁，串联六阶段 SOP 的专用 skill。本身不生产内容，只做编排。当用户要"开始新案件""继续 [客户] [岗位] 案件""这个案件到哪一步了""下一步做什么""走招聘流程""写访谈提纲""电话沟通提纲""候选人初访提纲"时使用。
+description: 猎头招聘流程主控 skill。负责「读案件档案 → 判断阶段 → 路由到对应 skill → Eval 验收 → 写回档案」的四步门禁，串联六阶段 SOP 的专用 skill，本身不生产内容、只做编排。当用户要开始新案件、继续某个客户或岗位的案件、看这个案件到哪一步了、问下一步做什么、走招聘流程、写访谈提纲、电话沟通提纲或候选人初访提纲时使用。
 ---
 
 # 招聘流程主控（recruiting-orchestrator）
@@ -50,6 +50,30 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 3. **`--pages` 默认 1 页=30 卡**：目标公司是大厂（海康/大华/宇视类）或命中可能 >30 卡，**必须 `--pages 2~3`**，否则只看到第一页零头。每多翻 1 页计入每日量控。
 4. **搜前看配额**：`hunter-cli/state/daily_search_count.json`（每日上限 40，搜 1 次 + 每翻 1 页都 +1）；到量即停。
 5. **res_id 机器直拷**：细抓脚本里的 res_id 一律从 `candidates/_lists/*.json` 的 `cards[].resume_id` / `items[].encodeResId` 抽取（`python3 scripts/hlc_resume_ids.py gen <底稿.json>` 生成脚本行；生成后 `python3 scripts/hlc_resume_ids.py check <细抓.sh> <底稿.json...>` 校验），**禁止手抄 24 位随机串**（2026-12-23 阿\*\* 抄错一位白耗 2 次细抓）。
+
+### 搜索回执闸门（2026-12-24 华金证券案后新增，强制）
+
+> 起因：2026-12-24 华金证券销售交易案，3 组关键词搜索全是 `--pages 1`（30/30/29 卡）、未跑 `--company` 多公司定向，Eval 却记「过」，被用户指出。
+> 教训：**写过命令 ≠ 跑过；看过 `--help` ≠ 过了自检；「抽查 1 组」只是最低要求，不是上限。**
+
+每次 `hlc search` 后，必须把**底稿 JSON 顶层字段**写进档案的「搜索回执」表（不得凭印象）：
+
+| 字段 | 看点 |
+|:--|:--|
+| `keyword` | 本轮词组 |
+| `company` | 公司定向轮必须**非 null**；null = 没带 `--company`（非公司轮要注明） |
+| `pages_fetched` | 只抓 1 页 = 未完成 |
+| `count_dom` | ≥30 = 可能封顶、未尽 |
+| `applied_filters` | 城市 / 年限 / 学历 |
+| `hint_pages` | 出现「只抓了第 1 页…后面大概率还有」→ 必须继续翻页 |
+
+**硬闸门（任一不过 → Eval 直接判「驳」，禁止进下一阶段）**
+1. `count_dom ≥30` 或 `hint_pages` 说「还有」→ 必须 `--pages 2~3` 重搜（`pages_fetched ≥2` 才算完）；
+2. 本轮含公司定向 → 回执 `company` 非 null，且命令里有多个 `--company`（多公司一次请求）；不得逐家公司搜；
+3. 第 1–5 条自检逐条写「已做 / 未做」，不能拿 `hlc search --help` 代替自检；
+4. 搜索阶段 Eval 行必须写清 `pages_fetched / count_dom / company` 三值。**写进计划没跑 = 未完成**。
+
+**一键校验**：`python3 scripts/search_gate_check.py candidates/_lists/<本轮底稿>.json`（有 FAIL 则 Eval 必驳；公司定向验收加 `--require-company`）。
 
 ## 开始新案件
 1. 复制 `references/case-memory-template.md` 内容，新建 `案件档案_[客户简称]_[岗位简称]_[日期].md`。

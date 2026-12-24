@@ -46,6 +46,16 @@
 - 原始素材路径（`save_raw:true` 时存 `candidates/_raw/`）：
 - 结构化档案路径（`candidate-profile` 输出 → `candidates/*.md`）：
 
+### 搜索回执（每次 hlc search 后 append-only；Eval 依据）
+
+| 时间 | 命令（原样） | keyword | company | pages_fetched | count_dom | applied_filters | 闸门（过 / 驳） |
+|:--|:--|:--|:--|--:|--:|:--|:--|
+
+### 触达弹药（细抓完成后立即生成，append-only，每人一条）
+
+- 候选人 — 招呼语（简短版）：
+- 发送状态（只备不发 / 已发）：
+
 ## 4. 候选池（阶段③ 输出，append-only，每人一条）
 
 ### C01 — 姓名
