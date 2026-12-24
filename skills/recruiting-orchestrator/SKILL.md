@@ -21,6 +21,7 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 |:--|:--|:--|
 | 无档案 / 用户说「开始新案件」 | 启动 | 复制 `references/case-memory-template.md` 建新档案 |
 | 有客户与岗位，缺岗位卡 | ① 岗位分析 | `job-card-builder` |
+| **岗位卡完成，首次搜索前** | ①→② 搜索策略设计（强制门禁） | **`search-strategist`**：拿岗位卡红线对照猎聘筛选器能力表，产出逐轮搜索计划（每轮框组合/开关取舍/预期跳过率/配额预算）写回档案 §3 顶部，**经用户确认后才开跑**；每轮回填实际卡数/跳过率，>60% 且超预期必须换姿势，禁止原样重跑；复盘（阶段⑦）时对策略本身做五指标 Eval 回填案例库（2026-12-25 车泰斗案 73% 跳过率确立） |
 | 有岗位卡/搜索式，开始寻访 | ② 寻访抓取 | 前置可选：`sourcing-scout` 公开渠道情报（写回搜索迭代回填位）；然后 Hunter Capture 插件抓简历 + `candidate-profile` 结构化 → `candidates/*.md`；搜索结果列表页用插件「列表粗筛」一键存 `candidates/_lists/`，粗筛判断交回本流程。**粗筛默认排除体制内监管编制**（证监局/银保监/公务员——除非岗位为高管级，2026-12-20 确立）。**细抓=粗筛 A 组全量，不做最优停止**（数量优先：下游口径/红线/应答损耗不可预估，宁多勿缺；配额用多城合并与跨案预算解决，不从细抓省）。`hlc resume` 细抓页面**默认保持打开**（驻留+滚动拟真，长驻留+长连接降低行为识别）；`hlc search` 结果页默认抓完即关（防标签页堆积），需人工复看列表/勾筛选器时加 `--keep-open` 留页（2026-12-20 上线） |
 | 有结构化档案，缺候选池 | ③ 人岗匹配 | `match-scorer`（**必须真调 skill：5 维挂原文引用 + 红线二值判定 + 三角判定，禁止自创口径批量快打分**）；**细抓完成后立即并行生成全员招呼语**（只依赖简历全文+岗位卖点，与打分互不等待），存档案「触达弹药」节。发送另受门禁：候选池红线/口径问题未落定前只备不发（2026-12-19 绵阳科创投案确立）。**评分后清页规则：综合匹配分 <62 → `hlc closetab <res_id>` 自动关闭其常驻标签页；≥62 页面常驻**——Chrome 标签页=人工触达工作台，屏幕即池子（2026-12-20 确立） |
 | 有候选池，候选人要复试 | ④ 复试辅导 | `interview-prep` |
@@ -29,7 +30,7 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 | 有沟通记录，缺沟通纪要 | ④ 沟通纪要 | `comm-note-structurer` |
 | 决定推荐 | ⑤ 推荐报告 | `hunter-recommendation-report` |
 | 面试 / Offer / 入职中 | ⑥ 跟进 | 直接写档案「跟进节点」表格（无需 skill） |
-| 案件关闭 | ⑦ 复盘 | 读档案生成复盘（无需 skill）；追加「前 3 推荐被否真实原因 → 回填搜索式」 |
+| 案件关闭 | ⑦ 复盘 | 读档案生成复盘（无需 skill）；追加「前 3 推荐被否真实原因 → 回填搜索式」；**强制跑 `search-strategist` Step 5 策略 Eval**（五指标：跳过率/信噪比/配额效率/漏网/预期达成 → 回填 `search-strategist/references/strategy-cases.md` 一行，AI 自助无人工环节） |
 
 ## 关键原则
 - 每阶段输出是下阶段输入，信息必须传递，**禁止重复问用户背景**。
@@ -55,6 +56,8 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 6. **搜索节奏防抖（2026-12-24 华金案后加固）**：`hlc search` 现在把节奏持久化在 `state/search_pace.json`：连续成功搜索 3 次 → 下一次强制随机长歇 6–12 分钟；触发验证码/账号异常 → 下次搜索前强制随机退避 30–60 分钟（连续触发退避区间翻倍，封顶 4 倍）。**不要用 `--force` 跳过这些等待**；多条独立 `hlc search` 命令也共享同一计数，不能靠拆命令绕过长歇。
    搜索回执必看 `page_title` / `url`：出现 `安全中心` / `safe.liepin.com` / `captcha` 就判 FAIL，哪怕 cards>0（翻页中途被劫持时页面会停在验证码页，hlc 曾误报 ok）。
 
+7. **组合搜 0 卡 = 默认疑故障（2026-12-24 车泰斗案确立）**：多公司组合搜回执 `count_dom=0` 且无风控特征（page_title 正常、无验证码）→ 先 `hlc risk`（探熔断）+ `hlc daemon status/restart`（探常驻浏览器会话），核验后才许下业务结论——页面壳可正常加载（`page_title`「普通搜索」）而结果区不渲染，hlc 会把它当正常空结果落盘（`ok:false` 但不报错），真故障要到下一次命令才显式超时。**长歇后的第一次搜索出 0 卡，优先怀疑会话僵死而非数据为空**（车泰斗案实证：10 家 JD 点名同行×「渠道」僵死首跑 0 卡，重启后真跑 60 卡；若当业务空结果误报，整轮公司定向寻访报废）。修复路径：先 `hlc risk --clear` → 重跑（**不要 daemon restart**）；只有 daemon 真的死了才 `hlc daemon start`。⚠️ 2026-12-24 车泰斗案实测：`daemon restart`（SIGTERM 杀 Chrome）两次把登录 cookie 弄丢（cookie 23→13，lt_auth / liepin_login_valid / _h_ld_auth_ 消失 → 打开即 302 /account/login）——**重启 ≠ 保登录；profile 里有 cookie 不等于重启后还在**。每次故障跑照常计配额。
+
 ### 搜索回执闸门（2026-12-24 华金证券案后新增，强制）
 
 > 起因：2026-12-24 华金证券销售交易案，3 组关键词搜索全是 `--pages 1`（30/30/29 卡）、未跑 `--company` 多公司定向，Eval 却记「过」，被用户指出。
@@ -79,6 +82,20 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 
 **一键校验**：`python3 scripts/search_gate_check.py candidates/_lists/<本轮底稿>.json`（有 FAIL 则 Eval 必驳；公司定向验收加 `--require-company`）。
 
+## 长批次健康管理（内存 / 页面 / 登录，2026-12-24 车泰斗案确立）
+
+> 车泰斗案 67 人细抓花了 ~2 小时：Chrome 渲染进程反复崩（TargetClosedError 每 4–11 个 resume 一次）、两次 daemon restart 丢登录、5 份登录页假 ok。教训如下。
+
+1. **内存才是信号，页数不是**：不设「页数 >N 就清」的绝对阈值，**永远不要按页数一刀切**（Chrome 标签页=触达工作台，≥62 分页面常驻）。看 `memory_pressure` free% / `sysctl vm.swapusage` / Chrome RSS 决定要不要清（本案 free 低到 62MB、swap 10.9GB 才真出事）。正常内存下 5 页 10 页都不该动。
+2. **要清按优先级**：① 综合分 <62 → 按原规则 `hlc closetab`；② 细抓已成功、还没评分的 → 可临时清；③ ≥62 常驻页 / 正在操作的页 → 不动。清完复核内存是否回落。
+3. **页面数变少先确认是谁做的**（用户可能手动关）——问一句，不要自行补开。2026-12-24 曾把用户手动关页误判为 Chrome 丢页。
+4. **熔断恢复**：只 `hlc risk --clear` → 重跑；**不要 restart daemon**；daemon 死了才 `hlc daemon start`。
+5. **每份保存后立刻三校验**：url 含 res_id、`text` 长度 >500、不是 `account/login` 登录页；不过就删掉重抓。`hlc resume` 登录页假 ok bug 已修（networkidle 后再查 URL）。
+6. **细抓脚本自带 supervisor**：断点续跑（已有 ok 跳过）+ 每轮报 ok 数 + 自动 clear risk 续跑；失败关键字要匹配「停止记录」（`hlc risk` 本地熔断文案），否则会在熔断后空转。
+7. **日志别接 `| tail`**（缓冲看不见进度）：`cmd > log 2>&1` 或 `tee`，每行带时间戳。
+8. **每 10–15 个 checkpoint**：查内存/页数/登录，并把这一批**立刻交下一阶段**（candidate-profile → match-scorer pipeline），别等 67 个全细抓完。
+9. **细抓后先补招呼语**：全员招呼语可与打分并行（只依赖简历全文 + 岗位卖点），别漏这一步（本案被用户提醒才补）。
+
 ## 开始新案件
 1. 复制 `references/case-memory-template.md` 内容，新建 `案件档案_[客户简称]_[岗位简称]_[日期].md`。
 2. 填入已知的客户与岗位信息（客户名、职位名、JD 原文或路径）。
@@ -98,3 +115,10 @@ description: 猎头招聘流程主控 skill。负责「读案件档案 → 判�
 | `references/case-memory-template.md` | 案件档案模板（开始新案件时复制） |
 | `references/hunter-interview-outline.md` | **猎头访谈提纲模板**（阶段④ 前置：打电话前出 30 分钟提纲，通完回填第 5 节 4 字段） |
 | `references/examples/访谈提纲_江开莉_C19_2026-12-17.md` | 访谈提纲实例（30 分钟版） |
+
+## git 提交纪律（2026-12-25 用户确立）
+
+- **skill / 工具代码 / SOP 的改动** → 提交到 **HunterSop 远程仓库**：`git@github.com:negrouzhou-commits/HunterSop.git`（远程名 `sop`，本地路径 `/Users/zachchou/proj/Hunter`，提交时只 add `skills/`、`hunter-cli/`（代码与 README，不含 `hunter-cli/state/`）、`scripts/`、`案件档案模板.md`、`README.md` 等流程资产）。
+- **案件相关一律不提交任何远程**：`案件/`、`candidates/`、`岗位/`、`客户信息/`、`推荐报告/`、`侯选人简历/` 等业务数据不进 HunterSop（含候选人隐私与业务机密）。
+- 两个远程各司其职：`origin` = Hunter 全量备份（vault 定期自动备份，勿手动提交案件外改动）；`sop` = HunterSop 纯流程资产。手动提交时**只对明确路径 add，禁止 `git add -A`/`git add .`**。
+- skill 仓库根其实是 `~/.dsh/skills/`（用户级）；仓库内 `skills/` 改动要**同步两处**（cp）再提交 sop。
