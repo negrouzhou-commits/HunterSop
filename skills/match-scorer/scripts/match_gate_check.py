@@ -88,6 +88,11 @@ def find_resume_for(entry_file: Path, entry_text: str, repo_root: Path):
         p = repo_root / m.group(1)
         if p.exists():
             return p
+        # 2026-12-25 修复：脚本装在 ~/.dsh/skills 时 repo_root=~/.dsh 找不到档案，
+        # 会静默跳过引文校验（打印「未找到档案」）→ 按 cwd 回退再试（车泰斗私域案 scorer-b2 发现）
+        p2 = Path.cwd() / m.group(1)
+        if p2.exists():
+            return p2
     return None
 
 
