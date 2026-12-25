@@ -20,9 +20,17 @@ for f in sorted(glob.glob(pattern)):
     if rm: rid = rm.group(1)
     name_m = re.search(r'([\u4e00-\u9fffA-Za-z])\*\*', d['text'])
     name = name_m.group(0) if name_m else 'unknown'
+    # 2026-12-25 根治「周华海」串档：剥掉猎聘详情页页眉噪音（猎场福利站/账号名/导航菜单），
+    # 正文从「中文简历」或「简历编号」起——不剥则 LLM 会把页眉猎头账号名当候选人姓名（H1+摘要双污染）
+    text = d['text']
+    for anchor in ('中文简历', '简历编号'):
+        i = text.find(anchor)
+        if i >= 0:
+            text = text[i:]
+            break
     out = os.path.join(out_dir, f'{prefix}A{seq}-{name}.txt')
     with open(out, 'w', encoding='utf-8') as w:
         w.write(f"res_id_encode: {rid}\n来源: {url}\n抓取时间: {d.get('saved_at','2026-12-25')}\n\n")
-        w.write(d['text'])
+        w.write(text)
     n += 1
 print(f'converted {n} files -> {out_dir}')
