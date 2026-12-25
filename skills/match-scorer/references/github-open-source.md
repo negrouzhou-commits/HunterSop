@@ -101,3 +101,26 @@
 2. 用 jd-resume-match 的确定性公式思路做一个可复算的小脚本（可选）。
 3. 用 TalentCLEF 的数据做评测集。
 4. 技能抽取：ESCO extractor / SkillSpan（需要自动化时）。
+
+## 10. 已落地（2026-12-25，rubric v3.0）
+
+上表第 1 步已实现，rubric 升 v3.0：
+
+| 借鉴点 | 来源 | v3.0 落地位置 |
+|:--|:--|:--|
+| hard constraints 是 pass/fail **gate**，与分数分离 | sliday | rubric §1 gate 三值 + severity（blocking / important / soft） |
+| **silence 永不当作失败** | sliday | rubric §1：简历没写 ≠ 不过，只有明确冲突才算 |
+| 先引原文 span，再给分 | sliday / candidlens | rubric §4 引用纪律；SKILL Step 2 铁律 |
+| quote 不在档案里 → **withhold 不给分** | candidlens | `scripts/match_gate_check.py` 自动核对（找不到即 FAIL） |
+| 每条 criterion 带 confidence | candidlens | rubric §5 逐维置信度（高/中/低） |
+| 分数是 band 不是测量 | sliday README | rubric §6 注明跨模型可差 20+ 分 |
+| rubric 可版本化 | candidlens | 候选池条目写「rubric 版本」；模板已加字段 |
+| interview kits：rubric → 追问 + 要听的证据 | candidlens | rubric §9 面试追问；`interview-prep` 已接收该字段 |
+| 群体审计（four-fifths rule） | candidlens | rubric §11 偏见防线 |
+| 证据逐字可复算 | jd-resume-match | `match_gate_check.py` 的归一化比对（全角→半角、去标点） |
+
+**未落地（留作后续）**：
+- embedding 预筛（sliday `--prefilter`）→ 我们用 hlc 平台筛选器 + 粗筛，不急。
+- 确定性公式复算（jd-resume-match）→ `match_gate_check.py` 只校验结构与引用，还没做分值公式独立复算引擎。
+- TalentCLEF 评测集 → 尚未接入；等有 ≥10 案回测数据后再用。
+- hash-chained 审计日志（candidlens）→ 案件档案 append-only 已部分满足，但无哈希链。
