@@ -3,6 +3,7 @@
 > 日期：2026-12-25 ｜ 配套：`matching-rubric.md` v2.0
 > 结论：原 rubric 是自研；本文件用业内公开模型把它升级为「有依据的自研」。
 > **对外口径**：说「对标业内公开方法论自研」；**不得**说「采用 Korn Ferry / SHL 的模型或测评」——那些是商业授权产品，我们没买也没做认证。
+> 开源实现参考：`github-open-source.md`（sliday/resume-job-matcher、candidlens、TalentCLEF 等）。
 
 ## 1. 岗位分析 / JD 解读：对标谁
 

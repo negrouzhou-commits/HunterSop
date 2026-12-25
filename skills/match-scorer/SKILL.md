@@ -73,3 +73,4 @@ description: 猎头侧人岗匹配 skill。输入候选人简历（结构化档�
 |:--|:--|
 | `references/matching-rubric.md` | 5 维 rubric v2.0：行为锚（BARS）+ 证据等级 E1–E4 + 覆盖度 + needs–supplies |
 | `references/benchmark-top-models.md` | 公开模型对标：O*NET / SHL UCF / Korn Ferry / SHRM / SIOP / ISO 10667 / 效度证据 |
+| `references/github-open-source.md` | GitHub 开源对标：sliday/resume-job-matcher、candidlens、TalentCLEF 等（含 License 提醒） |
