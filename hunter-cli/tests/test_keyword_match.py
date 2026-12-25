@@ -117,3 +117,15 @@ class KeywordMatchSwitchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EnsureMatchAnyTest(unittest.TestCase):
+    def test_retry_then_success(self):
+        with patch.object(search, "_set_keyword_match_any", side_effect=[False, True]) as m:
+            self.assertTrue(search._ensure_keyword_match_any(None))
+        self.assertEqual(m.call_count, 2)
+
+    def test_two_failures_returns_false(self):
+        with patch.object(search, "_set_keyword_match_any", return_value=False) as m:
+            self.assertFalse(search._ensure_keyword_match_any(None))
+        self.assertEqual(m.call_count, 2)

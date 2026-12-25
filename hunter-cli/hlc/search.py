@@ -284,6 +284,21 @@ def _set_keyword_match_any(page) -> bool:
     return False
 
 
+def _ensure_keyword_match_any(page) -> bool:
+    """切「包含任意关键词」并校验返回值：失败重试 1 次；仍失败就告警（不能静默按 AND 搜）。
+
+    2026-12-25 R3c 0 卡复盘：_set_keyword_match_any 有两条静默返回 False 的路径
+    （switch 未渲染 / 选项 is_visible 超时），run_search 没检查返回值 → 按「包含全部」搜 7 个词
+    （AND）→ 0 结果 → 筛选器全 TimeoutError。这里重试 + 告警。
+    """
+    for _ in range(2):
+        if _set_keyword_match_any(page):
+            return True
+        time.sleep(0.8)
+    print("⚠️ 未能切到「包含任意关键词」——本次按「包含全部」搜（很可能 0 结果）", file=sys.stderr)
+    return False
+
+
 def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hint: str) -> bool:
     """公司框（多家空格分隔）+ 关键词框 组合搜索（2026-12-23 新增，补「多公司+职位词」缺口）。
 
@@ -638,7 +653,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         elif combo:
             try:
                 if match == "any":
-                    _set_keyword_match_any(page)
+                    _ensure_keyword_match_any(page)
                 typed = _type_combo(page, companies, keyword,
                                     scfg.get("keyword_placeholder_contains", "搜职位/公司/行业"),
                                     scfg.get("company_placeholder_contains", "搜索公司"))
@@ -652,7 +667,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         elif box_hint:
             try:
                 if match == "any":
-                    _set_keyword_match_any(page)
+                    _ensure_keyword_match_any(page)
                 typed = _type_into_select(page, box_hint, term)
             except Exception as e:  # noqa: BLE001
                 print(f"AntD 搜索框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
