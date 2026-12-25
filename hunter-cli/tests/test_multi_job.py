@@ -131,16 +131,18 @@ class _FakeBox:
 
 
 class MultiTagTypingTest(unittest.TestCase):
-    def test_three_jobs_click_three_options(self):
+    def test_multi_job_types_space_separated_string(self):
+        # 2026-12-25 实测修正：职位框是单选 AntD Select，不是多 tag；
+        # 多词必须空格隔开写在同一输入框（平台规则：职位名称框关键词之间固定 OR）
         page = _FakePage()
-        box = _FakeBox(["社群运营", "用户运营", "社媒运营"])
+        box = _FakeBox([])
         with patch.object(search, "_find_select_box", return_value=box):
             ok = search._type_into_jobbox(page, ["社群运营", "用户运营", "社媒运营"])
         self.assertTrue(ok)
-        self.assertEqual("".join(page.keyboard.typed), "社群运营用户运营社媒运营")
-        self.assertEqual(page.option.clicks, 3)
-        self.assertEqual(page.keyboard.pressed, [])
-        self.assertEqual(box.clicks, 3)  # 每个词点一次框（第 2 词起 placeholder 已消失）
+        self.assertEqual("".join(page.keyboard.typed), "社群运营 用户运营 社媒运营")
+        self.assertEqual(page.option.clicks, 0)  # 不点联想项（会选成整串标准 title）
+        self.assertEqual(page.keyboard.pressed, ["Escape"])
+        self.assertEqual(box.clicks, 1)
 
     def test_single_str_still_supported(self):
         page = _FakePage()
@@ -155,9 +157,9 @@ class MultiTagTypingTest(unittest.TestCase):
         page = _FakePage(option_visible=False)
         box = _FakeBox([])
         with patch.object(search, "_find_select_box", return_value=box):
-            ok = search._type_into_jobbox(page, ["社群运营", "用户运营"])
+            ok = search._type_into_jobbox(page, "社群运营")
         self.assertTrue(ok)
-        self.assertEqual(page.keyboard.pressed, ["Enter", "Enter"])
+        self.assertEqual(page.keyboard.pressed, ["Enter"])
 
 
 class SaveListsNameTest(unittest.TestCase):

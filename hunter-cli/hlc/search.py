@@ -331,46 +331,48 @@ def _job_term(jobs: list[str]) -> str:
     return "|".join(f"{j}@职位" for j in jobs)
 
 
-def _type_into_jobbox(page, jobs, job_hint: str = "搜索职位") -> bool:
-    """在「职位名称」框逐字输入并回车（2026-12-25 新增：帮助页三框结构，职位框按 title 字段匹配）。
+def _type_into_jobbox(page, jobs, job_hint: str = "搜索职位", box=None) -> bool:
+    """在「职位名称」框输入职位词（2026-12-25 新增：帮助页三框结构，职位框按 title 字段匹配）。
 
-    职位框是 AntD Select tags 模式：输入后弹联想下拉（如 输入「渠道」出 渠道管理/渠道经理/渠道总监），
-    点第一项变成一个 tag；不点直接回车也可以（整词 tag）。这里点第一项，取平台标准 title。
-    2026-12-25 起支持多词（jobs 传 list）：逐词输入 → 各成一个 tag（tag 间 OR）→ 一次请求。
+    单词：输入后点联想下拉第一项（平台标准 title，如 输入「渠道」出 渠道管理/渠道经理/渠道总监），
+    比自由词命中稳定。
+    多词：平台规则「职位名称搜索框关键词之间固定为 OR」——**空格隔开写在同一输入框**
+    （帮助页示例：「产品经理 产品总监」）。⚠️ 该框是单选 AntD Select，不是多 tag：
+    逐词点选会把词拼成一串（2026-12-25 实测点完 3 词变成「社群运营用户运营社媒运营」→ 废查询）。
+    所以多词时整串输入、Esc 关下拉、不点联想项，由调用方点「搜索」按钮提交。
     """
     if isinstance(jobs, str):
         jobs = [jobs]
-    box = _find_select_box(page, job_hint)
+    if box is None:
+        box = _find_select_box(page, job_hint)
     if box is None:
         return False
-    for idx, text in enumerate(jobs):
-        # 第 2 个词起 placeholder 已被 tag 顶掉：用同一个 box locator 再点一次聚焦输入框
-        box.click(timeout=3000)
-        time.sleep(0.6 if idx == 0 else 0.4)
-        for ch in text:
+    box.click(timeout=3000)
+    time.sleep(0.6)
+    if len(jobs) > 1:
+        for ch in " ".join(jobs):
             page.keyboard.type(ch, delay=random.randint(60, 160))
         time.sleep(random.uniform(1.0, 1.8))
-        # 优先点联想下拉第一项（平台标准 title，比自由词命中稳定）
-        try:
-            opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option").first
-            if opt.is_visible(timeout=1500):
-                opt.click(timeout=2000)
-                time.sleep(0.5)
-                continue
-        except Exception:  # noqa: BLE001, S110
-            pass
-        page.keyboard.press("Enter")
-        time.sleep(0.5)
+        # ⚠️ 不能 Esc（会清空输入框）、不能 Enter（会选中第一个联想项，把词改成别的 title）——
+        # 保持下拉开着，直接由调用方点「搜索」按钮提交当前输入串（2026-12-25 实测）
+        return True
+    for ch in jobs[0]:
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(1.0, 1.8))
+    # 优先点联想下拉第一项（平台标准 title，比自由词命中稳定）
     try:
-        tags = [t.strip() for t in box.locator(".ant-select-selection-item").all_inner_texts()]
-        if len(tags) < len(jobs):
-            print(f"⚠️ 职位框 tag 数 {len(tags)} < 期望 {len(jobs)}：{tags}", file=sys.stderr)
+        opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option").first
+        if opt.is_visible(timeout=1500):
+            opt.click(timeout=2000)
+            time.sleep(0.5)
+            return True
     except Exception:  # noqa: BLE001, S110
         pass
+    page.keyboard.press("Enter")
     return True
 
 
-def _set_job_range(page, rng: str) -> bool:
+def _set_job_range(page, rng: str, job_box=None) -> bool:
     """设置职位名称框右侧的匹配范围下拉：全部 / 目前 / 过往（2026-12-25 新增）。
 
     帮助页原文：全部职位（任意一段经历匹配） / 目前职位（只匹配最近一段） / 过往职位（第 2 段及以后）。
@@ -380,35 +382,49 @@ def _set_job_range(page, rng: str) -> bool:
     if not label:
         return False
     boxes = page.locator(".ant-select")
-    for i in range(min(boxes.count(), 12)):
-        b = boxes.nth(i)
+    r = None
+    # 优先用调用方传入的职位框 locator：输入关键词后 placeholder 消失，按 placeholder 已找不到
+    if job_box is not None:
         try:
-            r = b.bounding_box()
-            ph = b.locator(".ant-select-selection-placeholder").first
-            ph_txt = ph.inner_text(timeout=500)
+            r = job_box.bounding_box()
+        except Exception:  # noqa: BLE001, S110
+            r = None
+    if r is None:
+        for i in range(min(boxes.count(), 12)):
+            b = boxes.nth(i)
+            try:
+                r = b.bounding_box()
+                ph = b.locator(".ant-select-selection-placeholder").first
+                ph_txt = ph.inner_text(timeout=500)
+            except Exception:  # noqa: BLE001, S110
+                continue
+            if r and ph_txt and "搜索职位" in ph_txt:
+                break
+            r = None
+    if not r:
+        return False
+    # 职位框右侧 60~200px 内的窄下拉（宽 ~70）= 范围选择器
+    # 2026-12-25 实测：职位框 x=233.5 宽 290，范围框 x=522.5（差 289，按 x 差≤200 判不到）
+    # → 改按「右边缘相邻」判：范围框左边缘 - 职位框右边缘 ∈ [-10, 60]
+    job_right = r["x"] + r["width"]
+    for j in range(boxes.count()):
+        b2 = boxes.nth(j)
+        try:
+            r2 = b2.bounding_box()
         except Exception:  # noqa: BLE001, S110
             continue
-        # 职位框（placeholder=搜索职位）右侧 60~200px 内的窄下拉（宽 ~70）= 范围选择器
-        if r and ph_txt and "搜索职位" in ph_txt:
-            job_x = r["x"]
-            for j in range(boxes.count()):
-                b2 = boxes.nth(j)
-                try:
-                    r2 = b2.bounding_box()
-                except Exception:  # noqa: BLE001, S110
-                    continue
-                if (r2 and 30 <= r2["x"] - job_x <= 200 and abs(r2["y"] - r["y"]) < 30
-                        and r2["width"] < 120):
-                    b2.click(timeout=2000)
-                    time.sleep(0.8)
-                    try:
-                        page.locator(
-                            ".ant-select-dropdown:visible .ant-select-item-option",
-                            has_text=label,
-                        ).first.click(timeout=2000)
-                    except Exception:  # noqa: BLE001, S110
-                        pass
-                    return True
+        if (r2 and -10 <= r2["x"] - job_right <= 60 and abs(r2["y"] - r["y"]) < 30
+                and r2["width"] < 120):
+            b2.click(timeout=2000)
+            time.sleep(0.8)
+            try:
+                page.locator(
+                    ".ant-select-dropdown:visible .ant-select-item-option",
+                    has_text=label,
+                ).first.click(timeout=2000)
+            except Exception:  # noqa: BLE001, S110
+                pass
+            return True
     return False
 
 
@@ -597,9 +613,11 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                         for ch in " ".join(companies):
                             page.keyboard.type(ch, delay=random.randint(60, 160))
                         time.sleep(random.uniform(0.6, 1.2))
-                typed = _type_into_jobbox(page, jobs, scfg.get("job_placeholder_contains", "搜索职位"))
+                job_box = _find_select_box(page, scfg.get("job_placeholder_contains", "搜索职位"))
+                typed = _type_into_jobbox(page, jobs, scfg.get("job_placeholder_contains", "搜索职位"),
+                                          box=job_box)
                 if typed and job_range:
-                    ok_rng = _set_job_range(page, job_range)
+                    ok_rng = _set_job_range(page, job_range, job_box=job_box)
                     if not ok_rng:
                         print(f"⚠️ 未能设置职位匹配范围 {job_range}（继续用默认「全部」）", file=sys.stderr)
                 if typed:
