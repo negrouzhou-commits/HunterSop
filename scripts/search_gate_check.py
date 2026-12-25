@@ -57,6 +57,16 @@ def main():
             fails.append("pages_fetched=0 -> 无有效抓取")
         if require_company and not company:
             fails.append("company=null -> 本轮要求公司定向但没带 --company 多公司")
+        final_url = str(d.get("url") or "")
+        page_title = str(d.get("page_title") or "")
+        if ("safe.liepin.com" in final_url or "captcha" in final_url.lower()
+                or "安全中心" in page_title or "验证码" in page_title):
+            fails.append(
+                f"page_title={page_title!r} / url={final_url[:80]!r} -> 最后停在安全中心验证码页"
+                "（该底稿非完整搜索结果，必须判 FAIL）"
+            )
+        if d.get("ok") is False:
+            fails.append("ok=false -> 本轮搜索未成功")
 
         tag = "PASS" if not fails else "FAIL"
         if fails:

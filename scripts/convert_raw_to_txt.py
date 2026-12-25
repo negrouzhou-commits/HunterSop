@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""细抓 raw JSON → batch_api.py 可吃的 txt（带元数据头，供结构化填 res_id_encode）。
+用法: python3 scripts/convert_raw_to_txt.py <raw_glob> <out_dir> <prefix>
+"""
+import glob, json, sys, os, re
+
+pattern, out_dir, prefix = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(out_dir, exist_ok=True)
+n = 0
+for f in sorted(glob.glob(pattern)):
+    m = re.search(r'_A(\d+)\.json$', f)
+    if not m: continue
+    seq = m.group(1)
+    d = json.load(open(f))
+    if not d.get('ok') or len(d.get('text') or '') < 500:
+        print(f'skip invalid: {f}'); continue
+    url = d.get('url') or ''
+    rid = ''
+    rm = re.search(r'res_id_encode=([0-9A-Za-z]+)', url)
+    if rm: rid = rm.group(1)
+    name_m = re.search(r'([\u4e00-\u9fffA-Za-z])\*\*', d['text'])
+    name = name_m.group(0) if name_m else 'unknown'
+    out = os.path.join(out_dir, f'{prefix}A{seq}-{name}.txt')
+    with open(out, 'w', encoding='utf-8') as w:
+        w.write(f"res_id_encode: {rid}\n来源: {url}\n抓取时间: {d.get('saved_at','2026-12-25')}\n\n")
+        w.write(d['text'])
+    n += 1
+print(f'converted {n} files -> {out_dir}')
