@@ -136,7 +136,11 @@ def apply_filters(page, cfg: dict, filters: dict) -> list:
                     dd.click(timeout=3000)
                 else:
                     opt = None
-                    for candidate in (row.get_by_text(value, exact=True), page.get_by_text(value, exact=True)):
+                    # 2026-12-25 修复：回退到全页 text 匹配会点到结果卡里的同名词（如「本科」出现 31 次）
+                    # → 点开简历详情页/丢结果页（R3 翻 3 页后 TargetClosedError）。回退只在筛选器容器内找。
+                    fbox = page.locator(".filter-box")
+                    for candidate in (row.get_by_text(value, exact=True),
+                                      fbox.get_by_text(value, exact=True)):
                         try:
                             if candidate.first.is_visible(timeout=1500):
                                 opt = candidate.first

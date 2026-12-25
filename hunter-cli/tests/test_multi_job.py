@@ -141,7 +141,7 @@ class MultiTagTypingTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual("".join(page.keyboard.typed), "社群运营 用户运营 社媒运营")
         self.assertEqual(page.option.clicks, 0)  # 不点联想项（会选成整串标准 title）
-        self.assertEqual(page.keyboard.pressed, ["Escape"])
+        self.assertEqual(page.keyboard.pressed, [])  # 不 Esc（清空）/不 Enter（选中首个联想项）→ 直接点搜索按钮
         self.assertEqual(box.clicks, 1)
 
     def test_single_str_still_supported(self):
