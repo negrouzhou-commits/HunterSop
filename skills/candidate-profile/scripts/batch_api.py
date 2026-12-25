@@ -329,7 +329,7 @@ def main():
 
     MODEL = args.model
 
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=120, max_retries=1)  # 2026-12-25: 默认 600s×3 重试会挂死 30 分钟（车泰斗私域案实测）
     files = list(iter_files(args.target))
     if not files:
         print("没有找到可处理的文件（支持 .pdf/.docx/.md/.txt）", file=sys.stderr)
