@@ -283,30 +283,61 @@ def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hin
     return True
 
 
-def _type_into_jobbox(page, text: str, job_hint: str = "搜索职位") -> bool:
+def _normalize_jobs(job) -> list[str] | None:
+    """职位词归一化：str / list[str] / 逗号顿号分隔 → 去空去重保序的 list（2026-12-25 多词支持）。"""
+    if not job:
+        return None
+    raw = [job] if isinstance(job, str) else list(job)
+    out: list[str] = []
+    for j in raw:
+        for p in re.split(r"[,，、]", str(j)):
+            p = p.strip()
+            if p and p not in out:
+                out.append(p)
+    return out or None
+
+
+def _job_term(jobs: list[str]) -> str:
+    """职位词 → 底稿 keyword 串（沿用单词「渠道总监@职位」格式，多词用 | 连接）。"""
+    return "|".join(f"{j}@职位" for j in jobs)
+
+
+def _type_into_jobbox(page, jobs, job_hint: str = "搜索职位") -> bool:
     """在「职位名称」框逐字输入并回车（2026-12-25 新增：帮助页三框结构，职位框按 title 字段匹配）。
 
     职位框是 AntD Select tags 模式：输入后弹联想下拉（如 输入「渠道」出 渠道管理/渠道经理/渠道总监），
     点第一项变成一个 tag；不点直接回车也可以（整词 tag）。这里点第一项，取平台标准 title。
+    2026-12-25 起支持多词（jobs 传 list）：逐词输入 → 各成一个 tag（tag 间 OR）→ 一次请求。
     """
+    if isinstance(jobs, str):
+        jobs = [jobs]
     box = _find_select_box(page, job_hint)
     if box is None:
         return False
-    box.click(timeout=3000)
-    time.sleep(0.6)
-    for ch in text:
-        page.keyboard.type(ch, delay=random.randint(60, 160))
-    time.sleep(random.uniform(1.0, 1.8))
-    # 优先点联想下拉第一项（平台标准 title，比自由词命中稳定）
+    for idx, text in enumerate(jobs):
+        # 第 2 个词起 placeholder 已被 tag 顶掉：用同一个 box locator 再点一次聚焦输入框
+        box.click(timeout=3000)
+        time.sleep(0.6 if idx == 0 else 0.4)
+        for ch in text:
+            page.keyboard.type(ch, delay=random.randint(60, 160))
+        time.sleep(random.uniform(1.0, 1.8))
+        # 优先点联想下拉第一项（平台标准 title，比自由词命中稳定）
+        try:
+            opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option").first
+            if opt.is_visible(timeout=1500):
+                opt.click(timeout=2000)
+                time.sleep(0.5)
+                continue
+        except Exception:  # noqa: BLE001, S110
+            pass
+        page.keyboard.press("Enter")
+        time.sleep(0.5)
     try:
-        opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option").first
-        if opt.is_visible(timeout=1500):
-            opt.click(timeout=2000)
-            time.sleep(0.5)
-            return True
+        tags = [t.strip() for t in box.locator(".ant-select-selection-item").all_inner_texts()]
+        if len(tags) < len(jobs):
+            print(f"⚠️ 职位框 tag 数 {len(tags)} < 期望 {len(jobs)}：{tags}", file=sys.stderr)
     except Exception:  # noqa: BLE001, S110
         pass
-    page.keyboard.press("Enter")
     return True
 
 
@@ -412,7 +443,7 @@ def _pace_before_search(cfg: dict, force: bool) -> None:
 def run_search(keyword: str | None = None, city: str | None = None, years: str | None = None,
                edu: str | None = None, pages: int = 1, extra_filters: dict | None = None,
                force: bool = False, keep_open: bool = False, company=None,
-               job: str | None = None, job_range: str | None = None) -> dict:
+               job=None, job_range: str | None = None) -> dict:
     cfg = config.load_config()
     scfg = cfg["search"]
 
@@ -421,12 +452,14 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         companies = [str(c).strip() for c in companies if c and str(c).strip()]
     else:
         companies = None
+    jobs = _normalize_jobs(job)  # str / list → list（2026-12-25 多词支持）
     # 四种模式：① 关键词 ② 公司（多公司一次搜） ③ 公司 + 关键词（组合，2026-12-23 新增）
     # ④ 职位名称框（--job，按 title 字段匹配）± 匹配范围（--range，2026-12-25 新增，帮助页三框结构）
-    if job and companies:
-        term = f"{job}@职位|{','.join(companies)}@公司"
-    elif job:
-        term = f"{job}@职位"
+    #    2026-12-25 起 --job 可多词（多 tag 一次请求，OR 命中）
+    if jobs and companies:
+        term = f"{_job_term(jobs)}|{','.join(companies)}@公司"
+    elif jobs:
+        term = _job_term(jobs)
     elif keyword and companies:
         term = keyword
     elif companies:
@@ -436,7 +469,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
     if not term:
         return {"ok": False, "error": "缺少搜索词（关键词或公司名）"}
     combo = bool(keyword and companies)
-    job_mode = bool(job)
+    job_mode = bool(jobs)
     box_hint = (scfg.get("company_placeholder_contains", "搜索公司")
                 if company else scfg.get("keyword_placeholder_contains"))
 
@@ -535,7 +568,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                         for ch in " ".join(companies):
                             page.keyboard.type(ch, delay=random.randint(60, 160))
                         time.sleep(random.uniform(0.6, 1.2))
-                typed = _type_into_jobbox(page, job, scfg.get("job_placeholder_contains", "搜索职位"))
+                typed = _type_into_jobbox(page, jobs, scfg.get("job_placeholder_contains", "搜索职位"))
                 if typed and job_range:
                     ok_rng = _set_job_range(page, job_range)
                     if not ok_rng:
@@ -682,7 +715,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         "source": source,
         "keyword": term,
         "company": company,
-        "job": job,
+        "job": "|".join(jobs) if jobs else None,
+        "jobs": jobs,
         "job_range": job_range,
         "applied_filters": applied,
         "url": final_url,
@@ -717,7 +751,12 @@ def _save_lists(result: dict, city=None, years=None, edu=None) -> str:
         comps = result.get("company")
         if isinstance(comps, str):
             comps = [comps]
-        if comps and result.get("keyword") and result.get("keyword") != ",".join(comps):
+        jobs = result.get("jobs")
+        if isinstance(jobs, list) and jobs:  # --job（含多词）：文件名用「词1+词2@职位」更可读
+            label = "+".join(jobs) + "@职位"
+            if comps:
+                label = f"{label}_{','.join(comps)}"
+        elif comps and result.get("keyword") and result.get("keyword") != ",".join(comps):
             label = f"{result.get('keyword')}_{','.join(comps)}"
         parts = [f"{date}_hlc搜索", slug(label)]
         for v in (city, edu, years):

@@ -63,6 +63,9 @@ hlc search --job 渠道总监 --range past --pages 2          # 过往职位（�
 hlc search --job 渠道总监 --range present --pages 2       # 只匹配最近一段（现任渠道总监）
 hlc search --job 渠道经理 --company TENWAYS --company 大鱼智行 --pages 2   # 公司框+职位框一次请求
 
+# ⑤ 多职位词一次搜（2026-12-25 新增）：--job 可重复（或逗号分隔），多 tag 同框 OR 命中，一次请求省配额
+hlc search --job 社群运营 --job 用户运营 --job 社媒运营 --city 深圳 --years 2-8年 --edu 本科 --pages 2
+
 # --range：all=全部职位（默认）/ present=目前职位 / past=过往职位（帮助页：三档匹配范围）
 ```
 
@@ -72,6 +75,8 @@ hlc search --job 渠道经理 --company TENWAYS --company 大鱼智行 --pages 2
 > 找人页三个框——**职位名称（OR 逻辑，title 字段）**、**关键词（可选「包含全部/包含任意」）**、**公司名称（OR）**，
 > 框之间是「且」。职位/公司框右侧各有 全部/目前/过往 范围下拉。挖某个职能的人优先 `--job`（精度高），
 > 挖复合特征（title+技能词）用 `--job` + 关键词框或 `--job` + `--company` 组合。
+> 多 title 同职能岗（如「社群运营 / 用户运营 / 社媒运营」）= `--job` 重复多次，平台多 tag OR、一次请求、
+> 重叠卡自动去重；底稿 `job` 字段为 `词1|词2`、`jobs` 为数组，文件名 `词1+词2@职位`。
 
 ## 平台改版怎么办
 

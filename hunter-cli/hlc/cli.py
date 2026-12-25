@@ -54,12 +54,15 @@ def main(argv=None) -> int:
                           help="公司定向搜索：走「公司名称」搜索框，多公司一次搜（空格分隔）：--company 深南电路 --company 胜宏科技；"
                                "可与关键词/--kws 组合（公司框+关键词框+点「搜索」按钮，一次请求），"
                                "如：hlc search \"渠道\" --company 海康威视 --company 大华股份 --company 宇视科技 --pages 3")
-    p_search.add_argument("--job", default=None, metavar="职位词",
+    p_search.add_argument("--job", action="append", default=None, metavar="职位词",
                           help="职位名称框搜索（按工作经历职位字段匹配，比关键词全文匹配精准）：如 --job 渠道总监；"
+                               "可重复多词（多 tag 一次请求，OR 命中，2026-12-25 新增）："
+                               "--job 社群运营 --job 用户运营 --job 社媒运营；"
                                "可与 --company 组合（公司框+职位框一次请求）；联想下拉取平台标准 title")
     p_search.add_argument("--range", default=None, choices=["all", "present", "past"], metavar="范围",
                           help="职位名称框匹配范围：all=全部职位（任意一段经历）/ present=目前职位（只匹配最近一段）/ "
-                               "past=过往职位（第 2 段及以后）；仅与 --job 搭配有效（2026-12-25 新增）")
+                               "past=过往职位（第 2 段及以后）；仅与 --job 搭配有效（2026-12-25 新增）；"
+                               "对 --job 的全部职位词生效")
     p_search.add_argument("--city", default=None, help="筛选器：目前城市，多选逗号分隔（如：成都,重庆,绵阳 → 一次搜索覆盖多城）")
     p_search.add_argument("--years", default=None, help="筛选器：工作年限（如：5-10年）")
     p_search.add_argument("--edu", default=None, help="筛选器：教育经历（如：本科）")
@@ -106,16 +109,25 @@ def main(argv=None) -> int:
                     _emit({"ok": False, "error": "--company 为空"}, args.json)
                     return 1
             kws = args.kws or ([args.keyword] if args.keyword else None)
+            # 职位词多值：可重复 --job / 逗号顿号分隔，全部合成多 tag 一次请求（OR 命中）
+            jobs = None
+            if args.job:
+                jobs = []
+                for j in args.job:
+                    jobs.extend([p.strip() for p in re.split(r"[,，、]", j) if p.strip()])
+                if not jobs:
+                    _emit({"ok": False, "error": "--job 为空"}, args.json)
+                    return 1
             # 四种模式：纯关键词 / 纯公司 / 公司+关键词组合 / 职位名称框（--job，可再组 --company）
-            if not companies and not kws and not args.job:
+            if not companies and not kws and not jobs:
                 _emit({"ok": False, "error": "缺少搜索词：位置参数/--kws 给关键词，或 --company 给公司名，或 --job 给职位词"}, args.json)
                 return 1
-            if args.job:  # --job 模式独立成一次搜索（不与 --kws 批混跑）
+            if jobs:  # --job 模式独立成一次搜索（不与 --kws 批混跑）
                 r = search_mod.run_search(None, args.city, args.years, args.edu,
                                           pages=args.pages, extra_filters=_parse_kv(args.filter),
                                           force=args.force, keep_open=args.keep_open,
                                           company=companies or None,
-                                          job=args.job, job_range=args.range)
+                                          job=jobs, job_range=args.range)
                 _emit(r, args.json)
                 return 0 if r.get("ok") else 1
             if companies and not kws:
