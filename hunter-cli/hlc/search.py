@@ -251,6 +251,35 @@ def _find_select_box(page, ph_hint: str):
     return None
 
 
+def _set_keyword_match_any(page) -> bool:
+    """把关键词框的匹配逻辑从「包含全部关键词」切到「包含任意关键词」(2026-12-25 新增 --match any)。
+
+    UI：关键词框左侧的 .switch-keyword-type 下拉，当前值「包含全部关键词」，
+    下拉两项「包含全部关键词 / 包含任意关键词」。只在有多个关键词（空格分隔）时才有意义。
+    """
+    try:
+        sw = page.locator(".switch-keyword-type").first
+        if not sw.is_visible(timeout=1500):
+            return False
+        try:
+            cur = sw.locator(".ant-select-selection-item").first.inner_text(timeout=800)
+        except Exception:  # noqa: BLE001, S110
+            cur = ""
+        if "包含任意" in cur:
+            return True
+        sw.click(timeout=3000)
+        time.sleep(0.8)
+        opt = page.locator(".ant-select-dropdown:visible .ant-select-item-option",
+                           has_text="包含任意关键词").first
+        if opt.is_visible(timeout=1500):
+            opt.click(timeout=2000)
+            time.sleep(0.8)
+            return True
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ 关键词匹配方式切「包含任意」失败：{type(e).__name__}: {e}", file=sys.stderr)
+    return False
+
+
 def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hint: str) -> bool:
     """公司框（多家空格分隔）+ 关键词框 组合搜索（2026-12-23 新增，补「多公司+职位词」缺口）。
 
@@ -443,7 +472,7 @@ def _pace_before_search(cfg: dict, force: bool) -> None:
 def run_search(keyword: str | None = None, city: str | None = None, years: str | None = None,
                edu: str | None = None, pages: int = 1, extra_filters: dict | None = None,
                force: bool = False, keep_open: bool = False, company=None,
-               job=None, job_range: str | None = None) -> dict:
+               job=None, job_range: str | None = None, match: str = "all") -> dict:
     cfg = config.load_config()
     scfg = cfg["search"]
 
@@ -586,6 +615,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                 print(f"职位名称框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
         elif combo:
             try:
+                if match == "any":
+                    _set_keyword_match_any(page)
                 typed = _type_combo(page, companies, keyword,
                                     scfg.get("keyword_placeholder_contains", "搜职位/公司/行业"),
                                     scfg.get("company_placeholder_contains", "搜索公司"))
@@ -598,6 +629,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                 print(f"搜索公司框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
         elif box_hint:
             try:
+                if match == "any":
+                    _set_keyword_match_any(page)
                 typed = _type_into_select(page, box_hint, term)
             except Exception as e:  # noqa: BLE001
                 print(f"AntD 搜索框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
@@ -718,6 +751,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         "job": "|".join(jobs) if jobs else None,
         "jobs": jobs,
         "job_range": job_range,
+        "match": match,
         "applied_filters": applied,
         "url": final_url,
         "page_title": title,

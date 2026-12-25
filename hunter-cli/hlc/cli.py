@@ -63,6 +63,9 @@ def main(argv=None) -> int:
                           help="职位名称框匹配范围：all=全部职位（任意一段经历）/ present=目前职位（只匹配最近一段）/ "
                                "past=过往职位（第 2 段及以后）；仅与 --job 搭配有效（2026-12-25 新增）；"
                                "对 --job 的全部职位词生效")
+    p_search.add_argument("--match", default="all", choices=["all", "any"], metavar="匹配逻辑",
+                          help="关键词框匹配逻辑：all=包含全部关键词（默认，AND）/ any=包含任意关键词（OR，2026-12-25 新增）；"
+                               "仅对关键词框有效（位置参数/--kws），与 --job 搭配时无效")
     p_search.add_argument("--city", default=None, help="筛选器：目前城市，多选逗号分隔（如：成都,重庆,绵阳 → 一次搜索覆盖多城）")
     p_search.add_argument("--years", default=None, help="筛选器：工作年限（如：5-10年）")
     p_search.add_argument("--edu", default=None, help="筛选器：教育经历（如：本科）")
@@ -127,7 +130,7 @@ def main(argv=None) -> int:
                                           pages=args.pages, extra_filters=_parse_kv(args.filter),
                                           force=args.force, keep_open=args.keep_open,
                                           company=companies or None,
-                                          job=jobs, job_range=args.range)
+                                          job=jobs, job_range=args.range, match=args.match)
                 _emit(r, args.json)
                 return 0 if r.get("ok") else 1
             if companies and not kws:
@@ -136,7 +139,7 @@ def main(argv=None) -> int:
                 r = search_mod.run_search(kw, args.city, args.years, args.edu,
                                            pages=args.pages, extra_filters=_parse_kv(args.filter),
                                            force=args.force, keep_open=args.keep_open,
-                                           company=companies)
+                                           company=companies, match=args.match)
                 results.append(r)
                 if not r.get("ok"):
                     label = kw or "、".join(companies or [])

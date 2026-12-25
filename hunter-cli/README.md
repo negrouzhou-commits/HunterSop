@@ -66,6 +66,9 @@ hlc search --job 渠道经理 --company TENWAYS --company 大鱼智行 --pages 2
 # ⑤ 多职位词一次搜（2026-12-25 新增）：--job 可重复（或逗号分隔），多 tag 同框 OR 命中，一次请求省配额
 hlc search --job 社群运营 --job 用户运营 --job 社媒运营 --city 深圳 --years 2-8年 --edu 本科 --pages 2
 
+# ⑥ 关键词「包含任意关键词」OR 模式（2026-12-25 新增）：默认 all=包含全部关键词（AND），any=包含任意（OR）
+hlc search "TikTok Instagram 海外社媒 出海 DTC" --match any --city 深圳 --pages 4
+
 # --range：all=全部职位（默认）/ present=目前职位 / past=过往职位（帮助页：三档匹配范围）
 ```
 
@@ -77,6 +80,9 @@ hlc search --job 社群运营 --job 用户运营 --job 社媒运营 --city 深�
 > 挖复合特征（title+技能词）用 `--job` + 关键词框或 `--job` + `--company` 组合。
 > 多 title 同职能岗（如「社群运营 / 用户运营 / 社媒运营」）= `--job` 重复多次，平台多 tag OR、一次请求、
 > 重叠卡自动去重；底稿 `job` 字段为 `词1|词2`、`jobs` 为数组，文件名 `词1+词2@职位`。
+> 关键词框有「包含全部关键词 / 包含任意关键词」下拉（`.switch-keyword-type`），`--match any` 切 OR；
+> 只对关键词框有效（与 `--job` 同用时是 AND，不能混）。`--years` 只认平台预设档
+> （1-3年 / 3-5年 / 5-10年 / 10年以上，逗号可多选），**「2-8年」这类自定义区间挂不上**（需走页面「自定义」）。
 
 ## 平台改版怎么办
 
