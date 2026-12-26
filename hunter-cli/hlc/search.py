@@ -12,7 +12,7 @@ import sys
 import time
 from datetime import datetime
 
-from . import browser, config, risk
+from . import activity, browser, config, risk
 from .browser import captcha_check, human_pause, type_like_human
 
 PACE_STATE_FILE = "search_pace.json"
@@ -255,6 +255,22 @@ def _find_select_box(page, ph_hint: str):
     return None
 
 
+def _type_into_keyword_box(page, text: str, kw_hint: str = "搜职位/公司/行业") -> bool:
+    """在「关键词」框逐字输入 text，不回车（由调用方点「搜索」按钮提交，避免 Enter 选联想项/提前搜索）。
+
+    2026-12-26 新增：配合 --job 实现「职位框 + 关键词框」三框组合搜索。
+    """
+    box = _find_select_box(page, kw_hint)
+    if box is None:
+        return False
+    box.click(timeout=3000)
+    time.sleep(0.5)
+    for ch in text:
+        page.keyboard.type(ch, delay=random.randint(60, 160))
+    time.sleep(random.uniform(0.5, 1.0))
+    return True
+
+
 def _set_keyword_match_any(page) -> bool:
     """把关键词框的匹配逻辑从「包含全部关键词」切到「包含任意关键词」(2026-12-25 新增 --match any)。
 
@@ -476,11 +492,27 @@ def _type_companies(page, companies: list[str]) -> bool:
 
 
 def _pace_before_search(cfg: dict, force: bool) -> None:
-    """跨命令持久节奏：先看验证码退避，再看连续搜索长歇（2026-12-24 华金案后加）。"""
+    """跨命令持久节奏：先看验证码退避，再看连续搜索长歇（2026-12-24 华金案后加）。
+
+    2026-12-26 加：账号维度总量闸门——猎聘风控看的是"今天这个账号一共点了多少次
+    候选人相关页面"，不是分开算。search/resume/greet 共享 activity.total()。
+    """
     pace = cfg.get("pace", {})
     today = datetime.now().strftime("%Y-%m-%d")
     pace_state = _pace_state(today)
     now = time.time()
+
+    # 0) 账号总量闸门（最优先：今天所有高频操作加起来超阈值就停）
+    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 300))
+    act_total = activity.total()
+    if act_total >= activity_cap:
+        if not force:
+            raise risk.RiskBlocked(
+                f"今日账号候选人相关操作已达 {act_total} 次（上限 {activity_cap}），已硬性停止。"
+                "猎聘风控看的是账号维度总量；明日恢复，或加 --force（风险自负）。"
+            )
+        print(f"⚠️ --force 越过账号总量上限：今日已 {act_total}/{activity_cap} 次，继续风险自负", file=sys.stderr)
+
     cooldown_until = float(pace_state.get("cooldown_until", 0) or 0)
     if cooldown_until > now:
         remain = cooldown_until - now
@@ -520,7 +552,10 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
     # 四种模式：① 关键词 ② 公司（多公司一次搜） ③ 公司 + 关键词（组合，2026-12-23 新增）
     # ④ 职位名称框（--job，按 title 字段匹配）± 匹配范围（--range，2026-12-25 新增，帮助页三框结构）
     #    2026-12-25 起 --job 可多词（多 tag 一次请求，OR 命中）
-    if jobs and companies:
+    if jobs and keyword:
+        # 三框组合：keyword 为关键词框实际内容，职位词另记 job/jobs 字段（2026-12-26）
+        term = keyword
+    elif jobs and companies:
         term = f"{_job_term(jobs)}|{','.join(companies)}@公司"
     elif jobs:
         term = _job_term(jobs)
@@ -557,6 +592,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
     cap = int(cfg.get("limits", {}).get("max_searches_per_day", 40))
     counter["count"] += 1
     config.write_state_json("daily_search_count.json", counter)
+    activity.bump("search")  # 账号维度总量 +1
     if counter["count"] > cap:
         if not force:
             # 硬熔断：2026-12-19 实测当日 51 次触发验证码页——超限即停，不再只是提醒
@@ -622,8 +658,11 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         # 公司定向 = 搜索公司框多标签输入，一次塞多家（比逐家串行省配额且无批量长歇）。
         typed = False
         if job_mode:
-            # ④ 职位名称框模式：可选先填公司框（多公司），再填职位框，可选切范围，点搜索
+            # ④ 职位名称框模式：可选先填公司框（多公司），再填职位框，可选切范围，
+            #    可选再填关键词框（--job + keyword 三框组合，2026-12-26），点搜索
             try:
+                if match == "any" and keyword:
+                    _ensure_keyword_match_any(page)
                 if companies:
                     comp_box = _find_select_box(page, scfg.get("company_placeholder_contains", "搜索公司"))
                     if comp_box is not None:
@@ -639,6 +678,12 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                     ok_rng = _set_job_range(page, job_range, job_box=job_box)
                     if not ok_rng:
                         print(f"⚠️ 未能设置职位匹配范围 {job_range}（继续用默认「全部」）", file=sys.stderr)
+                if typed and keyword:
+                    if not _type_into_keyword_box(
+                            page, keyword,
+                            scfg.get("keyword_placeholder_contains", "搜职位/公司/行业")):
+                        print("⚠️ 未能输入关键词框：本次只按职位框搜索（建材等关键词未生效）",
+                              file=sys.stderr)
                 if typed:
                     btn = page.locator("button.search-btn").first
                     try:
@@ -729,6 +774,7 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                 # 翻一页≈一次结果加载，计入每日量控（业务风控看的是量）
                 counter["count"] += 1
                 config.write_state_json("daily_search_count.json", counter)
+                activity.bump("search_pages")  # 翻页也算账号维度总量
                 if counter["count"] > cap:
                     print(f"⚠️ 今日已加载 {counter['count']} 页（建议上限 {cap}）——翻页到此为止", file=sys.stderr)
                     break
@@ -825,6 +871,9 @@ def _save_lists(result: dict, city=None, years=None, edu=None) -> str:
         jobs = result.get("jobs")
         if isinstance(jobs, list) and jobs:  # --job（含多词）：文件名用「词1+词2@职位」更可读
             label = "+".join(jobs) + "@职位"
+            kw = result.get("keyword")
+            if kw and kw != _job_term(jobs):  # 三框组合时把关键词一并写进文件名，避免重名/误读
+                label = f"{kw}_{label}"
             if comps:
                 label = f"{label}_{','.join(comps)}"
         elif comps and result.get("keyword") and result.get("keyword") != ",".join(comps):

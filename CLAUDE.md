@@ -1,0 +1,129 @@
+# Hunter — 工作流约定
+
+猎头 AI 招聘工具链：猎聘抓取（hunter-cli + Chrome 插件）→ 结构化 → 岗位卡 → 匹配 → 报告。案件状态走 `案件/案件档案_*.md`，待办走 `TaskNotes/Tasks/`。
+
+> **人看的完整说明书在 [`Hunter-工作流手册.md`](Hunter-工作流手册.md)**（六阶段速查表、hlc 命令、开工清单）。本文件是给 Agent 读的约定，两份不要分叉：改了流程两份一起改。
+
+## 招聘业务流（主流程）
+
+一切招聘活先走 `recruiting-orchestrator`：读案件档案 → 判断阶段 → 路由到对应 skill → Eval 验收 → 写回档案。六阶段：①岗位分析 ②寻访抓取 ③人岗匹配 ④沟通/复试 ⑤推荐报告 ⑥跟进复盘。产出靠案件档案传递，人工决策点（沟通、录用、谈薪）不替代。
+
+**本仓库 `skills/` 是招聘 skill 的唯一权威源**。项目级 `.claude/skills` 是指向 `skills/` 的软链，所以 Claude Code 在本目录工作时读的就是仓库这一份，改完**不用**再 `cp` 到 `~/.claude/skills/`。
+
+## 跨 harness skill 接线（Claude Code ↔ DSH）
+
+两边都能用同一套 skill，靠的是两处接线（已配好，断了门禁 4 会报）：
+
+| 方向 | 机制 | 位置 |
+|---|---|---|
+| 招聘 skill → Claude Code | 项目级软链 `.claude/skills` → `skills/` | 仓库内，随仓库走 |
+| Matt/pstack → DSH | `customSkillDirs` 挂插件缓存 | `~/.dsh/vendor-skills/` + profile 的 preset 覆盖 |
+| 招聘 skill → DSH | 用户级拷贝 | `~/.dsh/skills/`（由 `skill_lint.py` 校验与仓库一致） |
+
+```bash
+bash scripts/sync_vendor_skills.sh   # 插件更新后重跑：重建 ~/.dsh/vendor-skills
+node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
+```
+
+**两条硬约束**（踩过才知道）：
+
+- **DSH 里 pstack 的 `tdd`/`teach` 改名成了 `pstack-tdd`/`pstack-teach`**——Matt 和 pstack 有同名 skill，DSH 没有 namespace 机制，同名会先到先得。pstack 侧是实体拷贝（不是软链），改名只落在 DSH 副本上，不碰 Claude Code 的插件缓存。
+- **不能用顶层 `id: skill-filesystem` 的 patch 加目录**——DSH web 界面里 Host 那行是 `disabled: true`，真正生效的是 agent preset 内部的那行，顶层 patch 改不到。必须整体覆盖 `preset-standard`/`preset-ptc`/`preset-cordis` 声明（见 `scripts/sync_dsh_preset.mjs`）。
+- 出厂 preset 里的 `!!js` 表达式**不能用 YAML 库往返**（会被静默丢掉），所以生成脚本走文本级手术。
+
+
+## 工程任务路由（改代码 / 写 skill / 调 hunter-cli / 调试脚本）
+
+> 完整步骤序列见 [`Hunter-工作流手册.md`](Hunter-工作流手册.md) §4。
+
+**日常只用两条流水线**：
+
+- **A 小改动（单会话）**：`/mattpocock-skills:grill-with-docs` → `/mattpocock-skills:implement` → `bash scripts/verify.sh`。
+  `implement` **内部已经调了 tdd 和 code-review**，不用再单独敲；它最后会 commit。
+- **C 自主跑**：`/pstack:poteto-mode` + 一句**可判定对错**的验收条件 → `bash scripts/verify.sh`。
+
+**不用管这几个**（`code-review` 单独审分支时才手动敲；`to-spec` / `to-tickets` / `triage` / `wayfinder`
+已在 2026-12-25 跑过 `/setup-matt-pocock-skills` 配好 issue tracker（Local markdown → `.scratch/`），
+日常没有跨会话大活要拆工单，纪律 enforcement 已由 `verify.sh` + `skill_lint.py` + `search_gate_check.py` 承担）：
+- 需求说不清：`/mattpocock-skills:grill-me`（嫌烦说「只问三个」）、`grill-with-docs`。
+- **不知道用哪个**：`/mattpocock-skills:ask-matt`（路由器本身）。
+- **bug 顽固/间歇/回归**：`/mattpocock-skills:diagnosing-bugs`（先逼出红灯反馈回路再修）。
+- **防复发**：`/pstack:correct` 下沉成 lint/类型/测试，不靠重说。
+- **修完想复盘**：`/mattpocock-skills:retro`（改的是 agent 的环境，不是代码）。
+
+## 验收门禁（所有流水线的收尾，唯一真相源）
+
+```bash
+bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项
+bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wiring）
+```
+
+- 门禁 1 `hunter-cli` 单元测试：`cd hunter-cli && ./.venv/bin/python -m unittest discover -s tests`
+  （**注意：`.venv` 里没有 pytest，`pytest tests/` 会报 `No module named pytest`**）
+- 门禁 2 skill 一致性 lint：`python3 scripts/skill_lint.py`（frontmatter / 死引用 / 跨文件契约 / 用户级一致性）
+- 门禁 3 搜索回执闸门：`python3 scripts/search_gate_check.py candidates/_lists/<日期>_*hlc搜索*.json`
+  （默认只校验当天回执；`VERIFY_DATE=YYYY-MM-DD` 可指定别的日期）
+- 门禁 4 跨 harness skill 接线：`.claude/skills` 软链 + `~/.dsh/vendor-skills` + profile preset 覆盖
+
+**规则**：写完代码自认为「好了」不算好，`verify.sh` 退出码 0 才算好。改坏了自己修，别让门禁替你将就。
+
+## Matt / pstack 工具路由表（外部 skill 怎么选）
+
+装好的两套（`~/.claude/plugins/`，自动更新，勿再装文件版）：
+`mattpocock-skills@claude-plugins-official` v1.3.1（40 个）+ `pstack@cursor-plugins` v0.15.51（60 个）。
+
+**调用名两边不同**：Claude Code 里有 namespace（`/mattpocock-skills:x`、`/pstack:x`）；DSH 里没有，
+所以写成裸名字（`x`），且 pstack 的 `tdd`/`teach` 改名成了 `pstack-tdd`/`pstack-teach`。
+
+| 场景 | 用哪个 | 说明 |
+|---|---|---|
+| 需求说不清 | `/mattpocock-skills:grill-me`（嫌烦说「只问三个」）、`grill-with-docs` | `grill-with-docs` 会写 GLOSSARY.md / ADR |
+| 不知道用哪个 | `/mattpocock-skills:ask-matt` | 路由器本身 |
+| 写代码 | `/mattpocock-skills:implement` | 内部带 tdd + code-review + commit |
+| 选方案没把握 | `/pstack:architect` 出草图对比 | **`/pstack:arena` 在 hlc 场景别用**（并行跑真实搜索 = 烧风控配额） |
+| 自主跑 + 验证 | `/pstack:poteto-mode` | **见下方 hlc 约束** |
+| 多 agent 扇出 | `/pstack:swarm` | 限定 `environment: local`，只用于文档/解析类活 |
+| bug 顽固/间歇/回归 | `/mattpocock-skills:diagnosing-bugs` | 先逼出红灯反馈回路再修 |
+| 功能开发 TDD | `/mattpocock-skills:tdd` | 红绿重构 |
+| bug 回归 TDD | `/pstack:tdd`（DSH 里是 `pstack-tdd`） | 写回归测试 |
+| 防复发 | `/pstack:correct`（架构→类型→lint→测试→文档的顺序） | 同类错第 2 次出现才做 |
+| 修完复盘 | `/mattpocock-skills:retro` | 改的是 agent 的环境，不是代码 |
+| 建立证据机器 | `/pstack:create-verification-skill` | 目标产物：`.claude/skills/verify-hlc/` |
+| 提交前清理 | `/pstack:unslop` | 去 AI 味 |
+
+**关于 workflow-router**：不再另建 skill 文件。本文件（CLAUDE.md）就是路由权威层。
+
+## hlc 并行约束（poteto-mode / swarm 必读）
+
+`hlc` 是单机自动化，带 Chrome 持久 profile、24h 登录态、`state/risk.json` 风控熔断、默认 15s 搜索节流。
+**任何并行 worker 跑 hlc 都是错的**：会撞登录态、撞熔断记录、撞节流。
+
+- hlc 相关任务一律：单 worker + `environment: local` + 串行。
+- 并行只用在**文档产出**（`candidates/` 批量解析、`岗位/` 批量建卡），这些不碰登录态。
+- 云 worker（`environment: cloud`）读不到本地 `candidates/`，别派。
+
+## 命名空间（防撞名）
+
+- `tdd`、`teach`、`code-review` 两边都有：功能 TDD 用 `/mattpocock-skills:tdd`，bug 回归用 `/pstack:tdd`；review 一律用内置 `/code-review`。
+- Matt 的 skill 手动触发（`disable-model-invocation` 是设计不是缺陷）；pstack 60 个 skill 也要手打 `/pstack:<name>`，只有 `poteto-mode` 进门后自己路由。
+
+## 禁区
+
+- 不批量爬取 BOSS/猎聘/脉脉/领英非公开信息；不让 Agent 全自动代聊代投。
+- 候选人简历不传境外 LLM API。
+- pstack 的 Multi-phase / Autopilot / Orchestrate 系列 playbook 跳过（面向团队+云机器）。
+- `hlc` 新参数/新交互首次上生产前必须 `--pages 1` 小样冒烟（recruiting-orchestrator 门禁 5.5）。
+
+## Agent skills
+
+### Issue tracker
+
+工单是 `.scratch/<feature>/` 下的本地 markdown（spec + `issues/NN-*.md`），`triage` 用 `Status:` 行记录状态。See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+五个 canonical 角色直接映射为 `Status:` 值（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`）。See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context：`GLOSSARY.md` + `docs/adr/` 在仓库根懒创建。See `docs/agents/domain.md`.

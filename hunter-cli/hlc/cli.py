@@ -58,14 +58,15 @@ def main(argv=None) -> int:
                           help="职位名称框搜索（按工作经历职位字段匹配，比关键词全文匹配精准）：如 --job 渠道总监；"
                                "可重复多词（多 tag 一次请求，OR 命中，2026-12-25 新增）："
                                "--job 社群运营 --job 用户运营 --job 社媒运营；"
-                               "可与 --company 组合（公司框+职位框一次请求）；联想下拉取平台标准 title")
+                               "可与 --company 组合（公司框+职位框一次请求）；可与位置关键词/--match 组合成三框搜索（2026-12-26 新增）；"
+                               "联想下拉取平台标准 title")
     p_search.add_argument("--range", default=None, choices=["all", "present", "past"], metavar="范围",
                           help="职位名称框匹配范围：all=全部职位（任意一段经历）/ present=目前职位（只匹配最近一段）/ "
                                "past=过往职位（第 2 段及以后）；仅与 --job 搭配有效（2026-12-25 新增）；"
                                "对 --job 的全部职位词生效")
     p_search.add_argument("--match", default="all", choices=["all", "any"], metavar="匹配逻辑",
                           help="关键词框匹配逻辑：all=包含全部关键词（默认，AND）/ any=包含任意关键词（OR，2026-12-25 新增）；"
-                               "仅对关键词框有效（位置参数/--kws），与 --job 搭配时无效")
+                               "仅对关键词框有效（位置参数/--kws）；与 --job 同用时作用于位置关键词框（2026-12-26 新增）")
     p_search.add_argument("--city", default=None, help="筛选器：目前城市，多选逗号分隔（如：成都,重庆,绵阳 → 一次搜索覆盖多城）")
     p_search.add_argument("--years", default=None, help="筛选器：工作年限（如：5-10年）")
     p_search.add_argument("--edu", default=None, help="筛选器：教育经历（如：本科）")
@@ -79,12 +80,19 @@ def main(argv=None) -> int:
                           help="越过每日搜索上限强行继续（2026-12-19 实测当日 51 次触发账号异常告警，默认超限即硬停）")
     p_resume = sub.add_parser("resume", help="读取简历详情页文本（常驻模式下页面保持打开 + 驻留滚动拟真）", parents=[common])
     p_resume.add_argument("url", help="简历详情页 URL")
+    p_resume.add_argument("--force", action="store_true", default=False,
+                          help="越过细抓节奏限制（冷却/每日上限/最小间隔）强行继续，风险自负")
+    p_resume.add_argument("--api", action="store_true", default=False,
+                          help="API 模式：直接调 resume-view 接口拿 JSON（不开页面、零渲染），风控面最小；"
+                               "需要常驻浏览器（hlc daemon start），失败自动回退页面模式")
     p_closetab = sub.add_parser("closetab", help="按 res_id 关闭常驻浏览器里的简历标签页（评分不过线清场）", parents=[common])
     p_closetab.add_argument("res_ids", nargs="+", help="search 结果里的 resume_id，可多个")
     p_greet = sub.add_parser("greet", help="打开候选人沟通框（默认只填不发，发送键留给人）", parents=[common])
     p_greet.add_argument("resume_id", help="search 结果里的 resume_id")
     p_greet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
     p_greet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
+    p_greet.add_argument("--force", action="store_true", default=False,
+                          help="越过打招呼节奏限制（冷却/每日上限/最小间隔）强行继续，风险自负")
     p_sniff = sub.add_parser("sniff", help="监听页面接口（逆向辅助）", parents=[common])
     p_sniff.add_argument("--url", default=None)
     p_sniff.add_argument("--duration", type=int, default=60)
@@ -125,8 +133,10 @@ def main(argv=None) -> int:
             if not companies and not kws and not jobs:
                 _emit({"ok": False, "error": "缺少搜索词：位置参数/--kws 给关键词，或 --company 给公司名，或 --job 给职位词"}, args.json)
                 return 1
-            if jobs:  # --job 模式独立成一次搜索（不与 --kws 批混跑）
-                r = search_mod.run_search(None, args.city, args.years, args.edu,
+            if jobs:  # --job 模式独立成一次搜索（不与 --kws 批混跑；位置关键词进关键词框）
+                if args.kws:
+                    print("⚠️ --kws 与 --job 同用时忽略 --kws（职位框模式只接受位置关键词）", file=sys.stderr)
+                r = search_mod.run_search(args.keyword, args.city, args.years, args.edu,
                                           pages=args.pages, extra_filters=_parse_kv(args.filter),
                                           force=args.force, keep_open=args.keep_open,
                                           company=companies or None,
@@ -152,7 +162,7 @@ def main(argv=None) -> int:
                 for r in results:
                     _emit(r, False)
         elif args.cmd == "resume":
-            _emit(resume_mod.run_resume(args.url), args.json)
+            _emit(resume_mod.run_resume(args.url, force=args.force, use_api=args.api), args.json)
         elif args.cmd == "closetab":
             closed = browser_mod.close_tabs(args.res_ids)
             _emit({"ok": True,
@@ -160,7 +170,7 @@ def main(argv=None) -> int:
                    "closed": closed,
                    "not_found": [r for r in args.res_ids if r not in closed]}, args.json)
         elif args.cmd == "greet":
-            _emit(greet_mod.run_greet(args.resume_id, args.message, args.wait), args.json)
+            _emit(greet_mod.run_greet(args.resume_id, args.message, args.wait, force=args.force), args.json)
         elif args.cmd == "sniff":
             _emit(sniff_mod.run_sniff(args.url, args.duration), args.json)
         elif args.cmd == "risk":

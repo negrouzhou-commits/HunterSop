@@ -27,11 +27,16 @@
   "batch_rest_min_s": 360,
   "batch_rest_max_s": 720,
   "captcha_backoff_min_s": 1800,
-  "captcha_backoff_max_s": 3600
+  "captcha_backoff_max_s": 3600,
+  "resume_min_interval_s": 30,
+  "greet_min_interval_s": 120
  },
  "limits": {
   "max_interactive_logins_per_24h": 3,
   "login_timeout_s": 600,
-  "max_searches_per_day": 40
+  "max_searches_per_day": 40,
+  "max_resumes_per_day": 150,
+  "max_greets_per_day": 50,
+  "max_daily_activity": 300
  }
 }

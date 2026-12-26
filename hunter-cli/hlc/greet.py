@@ -3,13 +3,103 @@
 设计原则（SOP：AI 填弹药，人扣扳机）：
 - 默认只做导航+输入，发送键永远由人按（对话框关闭即视为已发送）
 - --send 全自动模式刻意不实现；打招呼频率天然受人点发送的速度限制
+
+2026-12-26 起：加节奏控制（greet_pace.json）——和 resume 同理，
+猎聘把"打开简历+点沟通"看作高频候选人访问，必须限速。
 """
 
 import random
+import sys
 import time
+from datetime import datetime
 
-from . import browser, config, risk
+from . import activity, browser, config, risk
 from .browser import human_pause
+
+PACE_FILE = "greet_pace.json"
+
+
+def _pace_state(today: str) -> dict:
+    st = config.read_state_json(PACE_FILE, {}) or {}
+    if st.get("date") != today:
+        st["date"] = today
+        st["today_count"] = 0
+        st["last_ts"] = 0
+    st.setdefault("today_count", 0)
+    st.setdefault("last_ts", 0)
+    st.setdefault("cooldown_until", 0)
+    return st
+
+
+def _note_greet(cfg: dict) -> None:
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    st["today_count"] = int(st.get("today_count", 0)) + 1
+    st["last_ts"] = time.time()
+    config.write_state_json(PACE_FILE, st)
+    activity.bump("greet")  # 账号维度总量 +1
+
+
+def _note_greet_captcha(cfg: dict) -> None:
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    level = int(st.get("backoff_level", 0)) + 1
+    pace = cfg.get("pace", {})
+    lo = float(pace.get("captcha_backoff_min_s", 1800))
+    hi = float(pace.get("captcha_backoff_max_s", 3600))
+    scale = 2 ** min(level - 1, 2)
+    wait = random.uniform(lo * scale, hi * scale)
+    st["backoff_level"] = level
+    st["cooldown_until"] = time.time() + wait
+    config.write_state_json(PACE_FILE, st)
+    print(f"风控退避（greet）：{wait / 60:.0f} 分钟后才允许再次打招呼（第 {level} 次）",
+          file=sys.stderr)
+
+
+def _pace_before_greet(cfg: dict, force: bool) -> None:
+    """打招呼前节奏：账号总量 → 冷却 → 每日上限 → 最小间隔（和 resume/search 同构）。"""
+    pace = cfg.get("pace", {})
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    now = time.time()
+
+    # 0) 账号总量闸门
+    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 300))
+    act_total = activity.total()
+    if act_total >= activity_cap:
+        if not force:
+            raise risk.RiskBlocked(
+                f"今日账号候选人相关操作已达 {act_total} 次（上限 {activity_cap}），已硬性停止。"
+                "明日恢复，或加 --force（风险自负）。"
+            )
+        print(f"⚠️ --force 越过账号总量上限：今日已 {act_total}/{activity_cap} 次，继续风险自负", file=sys.stderr)
+
+    cooldown_until = float(st.get("cooldown_until", 0) or 0)
+    if cooldown_until > now:
+        remain = cooldown_until - now
+        if not force:
+            raise risk.RiskBlocked(
+                f"打招呼风控退避冷却中：还需 {remain / 60:.0f} 分钟。"
+                "请等冷却结束；确认风险自负可加 --force。"
+            )
+        print(f"⚠️ --force 跳过打招呼退避（还剩 {remain / 60:.0f} 分钟），风险自负", file=sys.stderr)
+
+    cap = int(cfg.get("limits", {}).get("max_greets_per_day", 50))
+    if int(st.get("today_count", 0)) >= cap:
+        if not force:
+            raise risk.RiskBlocked(
+                f"今日已打招呼 {st['today_count']} 次（上限 {cap}），已硬性停止。"
+                "猎聘对「立即沟通」动作敏感；明日恢复，或加 --force（风险自负）。"
+            )
+        print(f"⚠️ --force 越过打招呼上限：今日已 {st['today_count']}/{cap} 次，继续风险自负", file=sys.stderr)
+
+    last_ts = float(st.get("last_ts", 0) or 0)
+    min_iv = float(pace.get("greet_min_interval_s", 120))
+    if last_ts and now - last_ts < min_iv:
+        import random as _r
+        wait = (min_iv - (now - last_ts)) * _r.uniform(0.9, 1.5) + _r.uniform(5, 15)
+        print(f"打招呼节流：距上次打招呼太近，等待 {wait:.0f}s…", file=sys.stderr)
+        time.sleep(wait)
 
 
 def _detail_url(cfg: dict, resume_id: str) -> str:
@@ -24,19 +114,27 @@ def _modal_visible(page) -> bool:
         return False
 
 
-def run_greet(resume_id: str, message: str | None, wait_s: int = 300) -> dict:
+def run_greet(resume_id: str, message: str | None, wait_s: int = 300, force: bool = False) -> dict:
     cfg = config.load_config()
 
-    # 打招呼节流：两次 greet 至少间隔 30s（远低于人肉节奏上限，纯保险）
-    last = (config.read_state_json("last_greet.json", {}) or {}).get("ts", 0)
-    if last and time.time() - last < 30:
-        time.sleep(30 - (time.time() - last))
+    # 节奏检查（在打开浏览器之前）
+    try:
+        _pace_before_greet(cfg, force)
+    except risk.RiskBlocked as e:
+        return {"ok": False, "error": str(e)}
 
     with browser.open_browser("greet") as (page, _ctx):
         page.goto(_detail_url(cfg, resume_id), wait_until="domcontentloaded", timeout=60000)
         human_pause(cfg, 2.5)
         if "/account/login" in (page.url or ""):
             return {"ok": False, "error": "未登录：请先 `hlc login`"}
+        # 2026-12-26：打招呼也要过 captcha_check（打开简历页可能被弹验证码）
+        from .browser import captcha_check
+        cap_url = captcha_check(page)
+        if cap_url:
+            risk.stop("greet", f"安全拦截/验证码：{cap_url}")
+            _note_greet_captcha(cfg)
+            return {"ok": False, "error": f"触发猎聘验证码页（{cap_url}）。今天停，人工核验后 `hlc risk --clear`。"}
 
         try:
             page.locator("button.ant-btn-primary.chat-btn").first.click(timeout=8000)
@@ -67,6 +165,7 @@ def run_greet(resume_id: str, message: str | None, wait_s: int = 300) -> dict:
                 pass
 
         config.write_state_json("last_greet.json", {"ts": time.time(), "resume_id": resume_id})
+        _note_greet(cfg)  # 成功打开对话框才记账（发送与否不影响计数）
         print(f"对话框已打开{('，招呼语已填入' if filled else '')}。请在浏览器中选择职位并点击发送（等待 {wait_s}s，关闭对话框即视为已发送）…", flush=True)
 
         sent = False
