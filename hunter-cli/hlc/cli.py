@@ -98,6 +98,8 @@ def main(argv=None) -> int:
     p_sniff.add_argument("--duration", type=int, default=60)
     p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
     p_risk.add_argument("--clear", action="store_true")
+    p_risk.add_argument("--confirm-agent-flag", action="store_true",
+                        help="账号级 Agent 标记的人工确认解除（需配合 --clear）")
     p_daemon = sub.add_parser("daemon", help="常驻浏览器管理：start/stop/status/restart", parents=[common])
     p_daemon.add_argument("action", nargs="?", default="status",
                           choices=["start", "stop", "status", "restart"],
@@ -175,7 +177,7 @@ def main(argv=None) -> int:
             _emit(sniff_mod.run_sniff(args.url, args.duration), args.json)
         elif args.cmd == "risk":
             if args.clear:
-                _emit(risk.clear(), args.json)
+                _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)
             else:
                 print(json.dumps(risk.status(), ensure_ascii=False, indent=2))
         elif args.cmd == "daemon":

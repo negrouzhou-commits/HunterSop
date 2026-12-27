@@ -95,7 +95,9 @@ metadata:
 1. **内存才是信号，页数不是**：不设「页数 >N 就清」的绝对阈值，**永远不要按页数一刀切**（Chrome 标签页=触达工作台，≥62 分页面常驻）。看 `memory_pressure` free% / `sysctl vm.swapusage` / Chrome RSS 决定要不要清（本案 free 低到 62MB、swap 10.9GB 才真出事）。正常内存下 5 页 10 页都不该动。
 2. **要清按优先级**：① 综合分 <62 → 按原规则 `hlc closetab`；② 细抓已成功、还没评分的 → 可临时清；③ ≥62 常驻页 / 正在操作的页 → 不动。清完复核内存是否回落。
 3. **页面数变少先确认是谁做的**（用户可能手动关）——问一句，不要自行补开。2026-12-24 曾把用户手动关页误判为 Chrome 丢页。
-4. **熔断恢复**：只 `hlc risk --clear` → 重跑；**不要 restart daemon**；daemon 死了才 `hlc daemon start`。
+4. **熔断恢复**：先看 `state/risk.json` 中是否有 `agent_flag: true`（账号级 Agent 检测标记）：
+   - **有 `agent_flag`（最严重）**：所有自动化命令保持阻塞，**不可用 `hlc risk --clear` 解除**。解除条件：先在猎聘官网人工确认无异常并正常使用 ≥ 1 天，再执行 `hlc risk --clear --confirm-agent-flag`。阻塞期间的细抓改由人工在网页端逐份查阅。
+   - **无 `agent_flag`（普通熔断）**：只 `hlc risk --clear` → 重跑；**不要 restart daemon**；daemon 死了才 `hlc daemon start`。
 5. **每份保存后立刻三校验**：url 含 res_id、`text` 长度 >500、不是 `account/login` 登录页；不过就删掉重抓。`hlc resume` 登录页假 ok bug 已修（networkidle 后再查 URL）。
 6. **细抓脚本自带 supervisor**：断点续跑（已有 ok 跳过）+ 每轮报 ok 数 + 自动 clear risk 续跑；失败关键字要匹配「停止记录」（`hlc risk` 本地熔断文案）+ **崩溃类错误**（`TargetClosedError`/`Connection closed`/`Browser closed`，2026-12-26 扩充），否则会在熔断后空转。
 7. **日志别接 `| tail`**（缓冲看不见进度）：`cmd > log 2>&1` 或 `tee`，每行带时间戳。
@@ -146,12 +148,14 @@ python3 skills/match-scorer/scripts/match_gate_check.py candidates/_lists/_<前�
 | 命令级 | `search_pace.json` / `resume_pace.json` / `greet_pace.json` | 各自最小间隔 + 每日上限 + 验证码冷却 | search: 15s/40次；resume: 30-90s/150次；greet: 120-300s/50次 |
 | 账号级 | `today_activity.json` | **所有候选人相关操作总数**（search+resume+greet+翻页） | 300 次/天硬上限 |
 | 熔断级 | `risk.json` | 验证码/账号异常 → 全局停止 | 需 `hlc risk --clear` 人工确认 |
+| **账号级 Agent 检测（2026-12-27 新增，最高级）** | `risk.json` 的 `agent_flag: true` | **所有 hlc 命令全部阻塞**（search/resume/greet/login） | **仅人工解除：官网正常使用≥1天 + `hlc risk --clear --confirm-agent-flag`；普通 `--clear` 会被拒绝** |
 
 **铁律**：
 - **禁止 `--force` 跳过节奏**——它只跳过"提醒"，不跳过"平台看到的行为"。
 - **API 模式（`hlc resume --api`）仍走同一套节奏**——不开页面但请求照样发，猎聘照样记账。
 - **细抓并发 ≤3**——再高就撞 `resume_min_interval_s`（30s），worker 会排队空转。
 - **触发验证码/账号异常 → 立即停**，`hlc risk --clear` 前不要重试任何命令。
+- **出现「第三方 AI Agent 工具」账号级提示（2026-12-27 惠集暖通案确立）→ 自动化性质已定，调慢/换姿势/换浏览器都无解**：立即全线停用所有自动化操作猎聘的命令（含 hlc 与任何 Safari/AppleScript 脚本），细抓改人工网页端查阅 + Hunter Capture 插件抓取，落盘数据继续走本地流水线（结构化/评分/报告不碰平台）。恢复自动化的唯一前置条件是账号标记消退且人工解除 `agent_flag`。
 
 ## 开始新案件
 1. 复制 `references/case-memory-template.md` 内容，新建 `案件档案_[客户简称]_[岗位简称]_[日期].md`。

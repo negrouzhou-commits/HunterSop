@@ -38,7 +38,20 @@ def guard(command: str) -> None:
         )
 
 
-def clear() -> dict:
+def clear(confirm_agent_flag: bool = False) -> dict:
+    """清除本地停止记录。
+    若 risk.json 中含 agent_flag=true（账号级 Agent 检测），
+    必须传入 confirm_agent_flag=True 才能解除；否则拒绝清除。
+    """
+    st = status()
+    if st.get("agent_flag") and not confirm_agent_flag:
+        raise RiskBlocked(
+            "该停机态为账号级 Agent 检测标记（agent_flag=true），"
+            "不可用普通 --clear 解除。\n"
+            "解除条件：(1) 在猎聘官网人工确认无异常并正常使用 ≥ 1 天；"
+            "(2) 确认后用 `hlc risk --clear --confirm-agent-flag` 手动解除。\n"
+            "在此之前所有自动化命令保持阻塞。"
+        )
     config.write_state_json(RISK_FILE, {"blocked": False})
     return {"blocked": False, "message": "本地停止记录已清除（不代表平台解除限制）"}
 
