@@ -1,6 +1,11 @@
 ---
 name: hunter-recommendation-report
 description: 猎头侧推荐报告生成 skill。把候选池条目 + 沟通纪要 + 岗位卡 + 候选人结构化档案，组装成「凯文人才」格式的 7 模块推荐报告 docx（基本信息/教育/工作经历/项目/个人总结/待核实事项/匹配度小结），待核实项自动标红。内容 80% 是组装上游字段，只有个人总结措辞需要生产。当用户要"生成推荐报告""出推荐报告 docx""写候选人推荐报告""给客户出报告"时使用。
+license: MIT
+compatibility: 需要 python3 与 python-docx 环境，运行 scripts/render_report.py 生成 docx。
+allowed-tools: Read Write Edit Bash Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # 推荐报告生成器（hunter-recommendation-report）

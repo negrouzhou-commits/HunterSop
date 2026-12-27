@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JD 深度分析报告</title>
+<style>
+  /* ===== 奶油底 + 衬线字体风格 ===== */
+  :root {
+    --bg: #faf8f5;
+    --card-bg: #ffffff;
+    --text: #2c2418;
+    --text-secondary: #6b5d4d;
+    --accent: #c45c26;
+    --accent-light: #e8d5c4;
+    --border: #e5ded5;
+    --green: #2d7a4f;
+    --red: #c0392b;
+    --yellow: #d4a017;
+    --shadow: 0 2px 12px rgba(44,36,24,0.06);
+    --shadow-hover: 0 6px 24px rgba(44,36,24,0.1);
+    --radius: 12px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: Georgia, 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.75;
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .container {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 40px 28px 80px;
+  }
+
+  /* Header */
+  .report-header {
+    text-align: center;
+    margin-bottom: 48px;
+    padding-bottom: 32px;
+    border-bottom: 2px solid var(--border);
+  }
+  .report-header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: var(--text);
+    margin-bottom: 12px;
+  }
+  .report-meta {
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  .report-meta span {
+    display: inline-block;
+    margin: 0 10px;
+  }
+  .job-title-badge {
+    display: inline-block;
+    background: var(--accent);
+    color: #fff;
+    padding: 6px 18px;
+    border-radius: 20px;
+    font-size: 15px;
+    font-weight: 600;
+    margin-top: 14px;
+  }
+  .company-name {
+    font-size: 18px;
+    color: var(--text-secondary);
+    margin-top: 8px;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--card-bg);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 28px 32px;
+    margin-bottom: 24px;
+    transition: box-shadow 0.3s ease;
+  }
+  .card:hover {
+    box-shadow: var(--shadow-hover);
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .card-icon {
+    font-size: 22px;
+  }
+  .card-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13.5px;
+  }
+  thead th {
+    text-align: left;
+    background: var(--bg);
+    color: var(--text);
+    font-weight: 600;
+    padding: 10px 14px;
+    border-bottom: 2px solid var(--border);
+    font-size: 12px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+  }
+  tbody td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    line-height: 1.6;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #fefcf9; }
+
+  /* Tags & Badges */
+  .tag {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: -apple-system, sans-serif;
+    margin: 2px 3px;
+  }
+  .tag-required { background: #fde8e8; color: var(--red); }
+  .tag-preferred { background: #e8f0e4; color: var(--green); }
+  .tag-skill { background: #e8ecf4; color: #3a5a99; }
+  .tag-soft { background: #f4e8ec; color: #8a3a55; }
+  .confidence-high { background: #fde8e8; color: var(--red); }
+  .confidence-mid { background: #fef3e0; color: var(--yellow); }
+  .confidence-low { background: #e8f0e4; color: var(--green); }
+
+  /* Score Display */
+  .score-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px;
+    margin: 20px 0;
+  }
+  .score-item {
+    text-align: center;
+    padding: 16px 12px;
+    background: var(--bg);
+    border-radius: 8px;
+  }
+  .score-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-family: -apple-system, sans-serif;
+    margin-bottom: 6px;
+  }
+  .score-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .score-total {
+    grid-column: 1 / -1;
+    background: linear-gradient(135deg, var(--accent-light), #f0ddd0);
+    padding: 20px;
+  }
+  .score-total .score-label {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .score-total .score-value {
+    font-size: 42px;
+  }
+
+  /* Signal Flags */
+  .flag-list {
+    list-style: none;
+    padding: 0;
+  }
+  .flag-list li {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .flag-list li:last-child { border-bottom: none; }
+  .flag-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+
+  /* Company Profile Box */
+  .company-profile {
+    background: linear-gradient(135deg, #f5f0eb, #ebe3d9);
+    border-left: 4px solid var(--accent);
+    padding: 20px 24px;
+    border-radius: 0 8px 8px 0;
+    margin: 16px 0;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  .company-profile p { margin-bottom: 6px; }
+  .company-profile p:last-child { margin-bottom: 0; }
+  .profile-label {
+    font-weight: 600;
+    color: var(--text);
+    display: inline-block;
+    min-width: 90px;
+  }
+
+  /* Strategy Matrix highlight */
+  .matrix-highlight {
+    background: #fffbf5;
+    border: 1px solid var(--accent-light);
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 12.5px;
+  }
+
+  /* Section divider */
+  .section-divider {
+    text-align: center;
+    margin: 36px 0;
+    position: relative;
+  }
+  .section-divider::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: var(--border);
+  }
+  .section-divider span {
+    background: var(--bg);
+    padding: 0 16px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    position: relative;
+  }
+
+  /* Tips section */
+  .tips-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 16px;
+  }
+  @media (max-width: 650px) {
+    .tips-grid { grid-template-columns: 1fr; }
+  }
+  .tip-card {
+    background: var(--bg);
+    padding: 18px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .tip-card h4 {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    color: var(--text);
+  }
+  .tip-card ul {
+    padding-left: 18px;
+    font-size: 13.5px;
+    color: var(--text-secondary);
+  }
+  .tip-card li { margin-bottom: 5px; }
+
+  /* Footer */
+  .report-footer {
+    text-align: center;
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-family: -apple-system, sans-serif;
+  }
+
+  /* Decode table special styling */
+  .decode-original {
+    font-style: italic;
+    color: var(--text-secondary);
+    background: #f5f0eb;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  .decode-meaning {
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  /* Day-in-life narrative */
+  .day-in-life {
+    font-style: italic;
+    color: var(--text-secondary);
+    padding: 20px 24px;
+    background: #fdfcfa;
+    border-radius: 8px;
+    border-left: 3px solid var(--accent-light);
+    line-height: 1.9;
+    font-size: 14.5px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- ========== HEADER ========== -->
+  <header class="report-header">
+    <h1>📋 JD 深度分析报告</h1>
+    <div class="report-meta">
+      <span>📅 {{GENERATION_DATE}}</span>
+      <span>⏱️ 分析耗时: {{ANALYSIS_TIME}}</span>
+      <span>🔗 信息来源: JD原文 + 公开信息检索</span>
+    </div>
+    <div class="job-title-badge">{{JOB_TITLE}}</div>
+    <div class="company-name">{{COMPANY_NAME}}</div>
+  </header>
+
+  <!-- ========== SECTION 1: 信息提取总览 ========== -->
+  <section class="card" id="section-extract">
+    <div class="card-header">
+      <span class="card-icon">📋</span>
+      <h2 class="card-title">JD 信息提取总览</h2>
+    </div>
+    
+    <table>
+      <thead>
+        <tr>
+          <th style="width:22%">维度</th>
+          <th>提取内容</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>职位标题</strong></td>
+          <td>{{JOB_TITLE}} · {{JOB_LEVEL}}</td>
+        </tr>
+        <tr>
+          <td><strong>公司/部门</strong></td>
+          <td>{{COMPANY_NAME}} · {{DEPARTMENT}}</td>
+        </tr>
+        <tr>
+          <td><strong>地点/模式</strong></td>
+          <td>{{LOCATION}} · {{WORK_MODE}}</td>
+        </tr>
+        <tr>
+          <td><strong>核心职责</strong></td>
+          <td>{{RESPONSIBILITIES_LIST}}</td>
+        </tr>
+        <tr>
+          <td><strong>硬技能要求</strong></td>
+          <td>{{HARD_SKILLS_REQUIRED}}<br>
+              <em style="color:var(--text-secondary);font-size:12.5px;">优先项：</em>{{HARD_SKILLS_PREFERRED}}
+          </td>
+        </tr>
+        <tr>
+          <td><strong>软技能要求</strong></td>
+          <td>{{SOFT_SKILLS}}</td>
+        </tr>
+        <tr>
+          <td><strong>薪酬福利</strong></td>
+          <td>{{COMPENSATION_INFO}}</td>
+        </tr>
+        <tr>
+          <td><strong>特殊标记</strong></td>
+          <td>{{SPECIAL_FLAGS}}</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ========== SECTION 2: 公司背景画像 ========== -->
+  <section class="card" id="section-company">
+    <div class="card-header">
+      <span class="card-icon">🏢</span>
+      <h2 class="card-title">公司背景画像</h2>
+    </div>
+    
+    <!-- 缩略版（联网搜索）或 商业分析摘要 -->
+    <div class="company-profile">
+      <p><span class="profile-label">公司全称:</span> {{COMPANY_FULL_NAME}}</p>
+      <p><span class="profile-label">成立时间:</span> {{FOUNDED_YEAR}} · {{HQ_LOCATION}}</p>
+      <p><span class="profile-label">行业赛道:</span> {{INDUSTRY_SECTOR}}</p>
+      <p><span class="profile-label">主营业务:</span> {{MAIN_BUSINESS}}</p>
+      <p><span class="profile-label">商业模式:</span> {{BUSINESS_MODEL}}</p>
+      <p><span class="profile-label">规模数据:</span> {{SCALE_DATA}}</p>
+      <p><span class="profile-label">战略方向:</span> {{STRATEGY_DIRECTION}}</p>
+      <p><span class="profile-label">相关指标:</span> {{RELATED_KPIs}}</p>
+    </div>
+    <p style="font-size:12px;color:var(--text-secondary);margin-top:10px;">
+      ⚠️ 数据来源：{{DATA_SOURCE_NOTE}}
+    </p>
+    <p style="font-size:12px;color:var(--accent);margin-top:8px;padding-top:10px;border-top:1px dashed var(--border);">
+      💡 如需该公司更详细的商业模式全景分析报告，可安装 <a href="https://skillhub.cn/skills/business-analyst" style="color:var(--accent);text-decoration:none;font-weight:600;">business-model-analyst</a> Skill（作者 AgentPeng）→ 一键生成战略+策略+指标三位一体专业报告
+    </p>
+  </section>
+
+  <!-- ========== SECTION 3: JD 暗语解码 ========== -->
+  <section class="card" id="section-decode">
+    <div class="card-header">
+      <span class="card-icon">🔍</span>
+      <h2 class="card-title">JD 暗语解码对照表</h2>
+    </div>
+    
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28%">JD 原文表述</th>
+          <th style="width:35%">解码后的实际含义</th>
+          <th style="width:12%">置信度</th>
+          <th style="width:25%">依据</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{DECODE_TABLE_ROWS}}
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ========== SECTION 4: 战略关联矩阵 (核心章节) ========== -->
+  <section class="card" id="section-strategy" style="border-left: 4px solid var(--accent);">
+    <div class="card-header">
+      <span class="card-icon">🎯</span>
+      <h2 class="card-title">要求 ↔ 公司战略关联矩阵</h2>
+    </div>
+
+    <p style="font-size:13.5px;color:var(--text-secondary);margin-bottom:18px;">
+      以下将 JD 核心要求与公司业务战略进行映射，标注面试必考优先级。
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:23%">JD 要求原文</th>
+          <th style="width:22%">解码后需求</th>
+          <th style="width:22%">对应公司战略目标</th>
+          <th style="width:18%">关联 KPI / 业务指标</th>
+          <th style="width:15%">面试权重</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{MATRIX_ROWS}}
+      </tbody>
+    </table>
+
+    <!-- 岗位定位子卡片 -->
+    <div style="margin-top:24px;padding:20px;background:var(--bg);border-radius:8px;">
+      <h3 style="font-size:15px;margin-bottom:12px;">📍 岗位定位判断</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;font-size:13px;">
+        <div><strong>组织位置:</strong> {{ORG_POSITION}}</div>
+        <div><strong>成本/利润中心:</strong> {{COST_PROFIT_CENTER}}</div>
+        <div><strong>战略优先级:</strong> {{STRATEGY_PRIORITY}}</div>
+        <div><strong>招聘紧迫度:</strong> {{URGENCY_SIGNAL}}</div>
+        <div><strong>岗位生命周期:</strong> {{LIFECYCLE_STAGE}}</div>
+        <div><strong>风险等级:</strong> {{RISK_LEVEL}}</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== SECTION 5: 应对策略建议 ========== -->
+  <section class="card" id="section-tips">
+    <div class="card-header">
+      <span class="card-icon">💡</span>
+      <h2 class="card-title">应对策略建议</h2>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;" class="tips-grid">
+      <div class="tip-card">
+        <h4>📝 简历定制重点 (Top 5)</h4>
+        <ul>{{RESUME_TIPS}}</ul>
+      </div>
+      <div class="tip-card">
+        <h4>🎤 面试准备清单 (预测题)</h4>
+        <ul>{{INTERVIEW_QUESTIONS}}</ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== SECTION 6: 红旗 / 绿旗 / 待观察 ========== -->
+  <section class="card" id="section-flags">
+    <div class="card-header">
+      <span class="card-icon">⚠️</span>
+      <h2 class="card-title">红旗 / 绿旗 / 待观察</h2>
+    </div>
+
+    <div class="score-grid" style="grid-template-columns: 1fr 1fr 1fr;">
+      <div class="score-item" style="background:#f0faf4;border:1px solid #c3e6cb;">
+        <div class="score-label" style="color:var(--green);">🟢 绿旗 (正面信号)</div>
+        <ul class="flag-list" style="padding:0;margin-top:8px;">{{GREEN_FLAGS}}</ul>
+      </div>
+      <div class="score-item" style="background:#fef5f5;border:1px solid:#f5c6cb;">
+        <div class="score-label" style="color:var(--red);">🔴 红旗 (警示信号)</div>
+        <ul class="flag-list" style="padding:0;margin-top:8px;">{{RED_FLAGS}}</ul>
+      </div>
+      <div class="score-item" style="background:#fffbf0;border:1px solid:#f5e8a3;">
+        <div class="score-label" style="color:var(--yellow);">⚠️ 待观察</div>
+        <ul class="flag-list" style="padding:0;margin-top:8px;">{{WATCH_FLAGS}}</ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 日工作图景 ========== -->
+  <section class="card" id="section-daylife">
+    <div class="card-header">
+      <span class="card-icon">🌅</span>
+      <h2 class="card-title">这个岗位的一天</h2>
+    </div>
+    <div class="day-in-life">
+      {{DAY_IN_LIFE_NARRATIVE}}
+    </div>
+  </section>
+
+  <!-- ========== FOOTER ========== -->
+  <footer class="report-footer">
+    <p>本报告由 JD 解读器 Skill 自动生成 · 分析基于公开信息 + JD 文本推理</p>
+    <p style="margin-top:4px;">⚠️ 推论部分标注置信度，金融数据来源于实时检索 · 仅供参考，不做投资/职业决策建议</p>
+  </footer>
+
+</div>
+
+</body>
+</html>

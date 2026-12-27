@@ -1,6 +1,11 @@
 ---
 name: match-scorer
 description: 猎头侧人岗匹配 skill。输入候选人简历（结构化档案）与岗位卡，输出候选池条目：硬门槛 gate 判定（过/不过/待核实 + severity）+ 5 维定性结论与匹配评分（每维挂简历原文引用 + 证据等级 E1–E4 + 置信度）、核心亮点、≥2 个风险疑点、面试追问、录用建议（录用 / 初试 / 淘汰）+ 触达分级（A/B/C）。判断口径是这个人值不值得推给客户，不是值不值得投。当用户要人岗匹配、匹配这个候选人、判断能不能推、给候选人打分、看简历和 JD 匹配吗、判断这个候选人合不合适时使用。
+license: MIT
+compatibility: 读原始 PDF/DOCX 需 pypdf 或文本抽提；引文核验需 python3 运行 scripts/match_gate_check.py。
+allowed-tools: Read Write Edit Bash Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # 人岗匹配器（match-scorer）

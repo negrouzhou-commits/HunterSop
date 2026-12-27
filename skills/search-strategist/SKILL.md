@@ -1,6 +1,11 @@
 ---
 name: search-strategist
 description: 猎头侧搜索策略设计 skill。岗位卡完成后、首次 hlc search 前强制过一遍：拿岗位卡红线/权重/目标公司，对照猎聘筛选器能力表（三搜索框语义 + 20 行筛选器 + 交互类型），产出逐轮搜索计划（每轮用什么框、筛掉什么、配额预算、预期命中），并在每轮回填命中数/粗筛跳过率实时调策略；案件复盘时对策略本身做 Eval（跳过率/信噪比/配额效率/漏网分析）回填策略案例库。当用户要设计搜索策略、制定搜索计划、判断怎么搜更准、复盘搜索效率、想提高寻访命中率时使用。
+license: MIT
+compatibility: 依赖 hunter-cli 的 hlc search 命令与每日配额状态文件；纯文档处理，无需额外依赖。
+allowed-tools: Read Write Edit Bash Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # 搜索策略师（search-strategist）

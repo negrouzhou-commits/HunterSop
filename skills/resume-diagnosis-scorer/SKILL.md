@@ -1,6 +1,11 @@
 ---
 name: resume-diagnosis-scorer
 description: 闲鱼简历诊断商品的量化评分工具。当用户需要诊断/评分简历（.docx/.pdf）、生成简历诊断报告、判断简历与 JD 的匹配度、做面试官深挖预演，或提到"简历打分/简历诊断/ATS 体检/闲鱼简历商品"时使用。四轴评分体系（机器可读 28 + 结构完整 15 + 成果表达 30 + 岗位匹配 21 = 能力分 94，C3 职级对齐与 B8 技能分组不计分，口径 v3.0）。
+license: MIT
+compatibility: 需要 python3 及 scripts/resume-scorer/requirements.txt 依赖；LLM 语义判定需配置 LLM，未配置时直接报错不出报告。
+allowed-tools: Read Write Edit Bash Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # Resume Diagnosis Scorer（简历量化诊断）

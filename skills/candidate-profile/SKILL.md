@@ -1,6 +1,11 @@
 ---
 name: candidate-profile
 description: 把候选人简历（本地 PDF/DOCX/MD、公开网页 URL、粘贴文本、或浏览器插件抓取的原始内容）结构化成统一格式的候选人档案 Markdown。当用户要求「整理简历」「提取候选人信息」「把简历结构化成档案」「抓取候选人页面存成档案」「批量整理简历文件夹」时使用。字段覆盖中文简历常见板块：个人概况（性别/年龄/学历/现居地/工作年限/当前薪资/求职状态）、求职意向、自我评价、工作经历（公司/职位/部门/起止/下属/薪资/业绩）、项目经历、教育（含学校标签 统招/211）、技能、语言、证书、联系方式。
+license: MIT
+compatibility: 读取 DOCX 需 macOS 自带 textutil；批量处理需 python3 与 scripts/batch_api.py 的依赖。
+allowed-tools: Read Write Edit Bash Glob Grep WebFetch
+metadata:
+  version: "1.0.0"
 ---
 
 # Candidate Profile（候选人档案结构化）

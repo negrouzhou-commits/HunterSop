@@ -1,6 +1,11 @@
 ---
 name: comm-note-structurer
 description: 猎头侧沟通纪要结构化 skill。把候选人沟通（电话/面试/微信）的录音转写文本或原始笔记，整理成结构化沟通纪要：动机、薪资、到岗、顾虑 4 字段 + 原话摘录。无编造，推断项标「待核实」。当用户要整理沟通纪要、把沟通记录结构化、做面试复盘、把录音整理成纪要、总结候选人沟通内容时使用。
+license: MIT
+compatibility: 纯文本处理，无需额外依赖。
+allowed-tools: Read Write Edit Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # 沟通纪要结构化器（comm-note-structurer）

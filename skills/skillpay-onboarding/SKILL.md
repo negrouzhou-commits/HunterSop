@@ -1,6 +1,11 @@
 ---
 name: skillpay-onboarding
 description: 根据用户提供的 SkillPay 商户和商品购买并安装技能，或按 ORD 订单口令恢复履约；S 商品使用 alipaybot，P 商品与订单口令使用 HTTP。
+license: MIT
+compatibility: 需要 python3 与 scripts/ 下的 vendored qrcode 依赖；需网络访问 SkillPay 服务与支付页面。
+allowed-tools: Read Bash Glob Grep
+metadata:
+  version: "1.0.0"
 ---
 
 # SkillPay 统一购买与安装
