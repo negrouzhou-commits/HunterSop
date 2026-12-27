@@ -134,6 +134,11 @@ def run_greet(resume_id: str, message: str | None, wait_s: int = 300, force: boo
         if cap_url:
             risk.stop("greet", f"安全拦截/验证码：{cap_url}")
             _note_greet_captcha(cfg)
+            print("\n" + "=" * 62, file=sys.stderr)
+            print("⛔ 已触发猎聘验证码/安全拦截：本地熔断已生效，全部自动化已停。", file=sys.stderr)
+            print("⛔ 请人工在浏览器里处理验证码并确认账号正常。", file=sys.stderr)
+            print("⛔ 处理完成后才可用 `hlc risk --clear` 解除（不会自动恢复）。", file=sys.stderr)
+            print("=" * 62 + "\n", file=sys.stderr)
             return {"ok": False, "error": f"触发猎聘验证码页（{cap_url}）。今天停，人工核验后 `hlc risk --clear`。"}
 
         try:

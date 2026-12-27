@@ -47,6 +47,15 @@ def _note_resume(cfg: dict) -> None:
     activity.bump("resume")  # 账号维度总量 +1
 
 
+def _prompt_resume_riskstop() -> None:
+    """验证码/安全拦截触发后立刻向用户打印醒目提示。"""
+    print("\n" + "=" * 62, file=sys.stderr)
+    print("⛔ 已触发猎聘验证码/安全拦截：本地熔断已生效，全部自动化已停。", file=sys.stderr)
+    print("⛔ 请人工在浏览器里处理验证码并确认账号正常。", file=sys.stderr)
+    print("⛔ 处理完成后才可用 `hlc risk --clear` 解除（不会自动恢复）。", file=sys.stderr)
+    print("=" * 62 + "\n", file=sys.stderr)
+
+
 def _note_resume_captcha(cfg: dict) -> None:
     """验证码/风控后：进冷却，连续触发翻倍（和 search 的 backoff 同一套逻辑）。"""
     today = datetime.now().strftime("%Y-%m-%d")
@@ -282,6 +291,7 @@ def run_resume(url: str, force: bool = False, use_api: bool = False) -> dict:
         if cap_url or any(k in "".join(alerts) for k in ("账号异常", "异常", "风险", "违规")):
             risk.stop("resume", f"安全拦截/风控弹窗：{cap_url or ''}；弹窗：{alerts}")
             _note_resume_captcha(cfg)  # 进冷却，别让下一个 resume 立刻撞墙
+            _prompt_resume_riskstop()
             return {"ok": False, "error": f"账号被平台标记（{cap_url or '弹窗'}；弹窗：{alerts}）。今天停，"
                                           "人工在浏览器处理后再 `hlc risk --clear`。"}
         try:

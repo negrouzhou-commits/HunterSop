@@ -59,6 +59,16 @@ def _note_captcha_backoff(cfg: dict) -> None:
 def _stop_search_risk(message: str, cfg: dict) -> None:
     risk.stop("search", message)
     _note_captcha_backoff(cfg)
+    _prompt_user_riskstop()
+
+
+def _prompt_user_riskstop() -> None:
+    """熔断后立刻向用户亮明提示（不只是静默写状态文件）。"""
+    print("\n" + "=" * 62, file=sys.stderr)
+    print("⛔ 已触发猎聘验证码/安全拦截：本地熔断已生效，全部自动化已停。", file=sys.stderr)
+    print("⛔ 请人工在浏览器里处理验证码并确认账号正常。", file=sys.stderr)
+    print("⛔ 处理完成后才可用 `hlc risk --clear` 解除（不会自动恢复）。", file=sys.stderr)
+    print("=" * 62 + "\n", file=sys.stderr)
 
 
 _NAME_KEYS = {"name", "userName", "username", "realName", "cname"}
