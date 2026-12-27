@@ -55,7 +55,15 @@ def main():
             pstr = mm.group(0).split()[0].rstrip(".,;，。")
             if any(x in pstr for x in ["<", ">", "*", "…"]):
                 continue
-            if not (f.parent / pstr).exists():
+            # `scripts/...` 是仓库根级共享目录（不是 skill 私有目录），
+            # `references/` `assets/` 才是 skill 私有。2026-12-25 修正：
+            # 原来一律按 skill 目录解析，导致 candidate-profile/recruiting-orchestrator
+            # 引用仓库根 scripts/ 时误报 dead-ref。
+            # 解析顺序：skill 私有目录优先，其次仓库根（scripts/ 是共享目录）。
+            candidates = [f.parent / pstr]
+            if pstr.startswith("scripts/"):
+                candidates.append(REPO / pstr)
+            if not any(c.exists() for c in candidates):
                 errors.append(f"[dead-ref] {rel}: {pstr}")
 
     # user-level discovery roots

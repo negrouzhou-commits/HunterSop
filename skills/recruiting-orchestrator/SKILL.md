@@ -28,7 +28,7 @@ metadata:
 | 有客户与岗位，缺岗位卡 | ① 岗位分析 | `job-card-builder` |
 | **岗位卡完成，首次搜索前** | ①→② 搜索策略设计（强制门禁） | **`search-strategist`**：拿岗位卡红线对照猎聘筛选器能力表，产出逐轮搜索计划（每轮框组合/开关取舍/预期跳过率/配额预算）写回档案 §3 顶部，**经用户确认后才开跑**；每轮回填实际卡数/跳过率，>60% 且超预期必须换姿势，禁止原样重跑；复盘（阶段⑦）时对策略本身做五指标 Eval 回填案例库（2026-12-25 车泰斗案 73% 跳过率确立） |
 | 有岗位卡/搜索式，开始寻访 | ② 寻访抓取 | 前置可选：`sourcing-scout` — **默认模式 A 轻量情报包**（四类公开信号，写回档案 §3「搜索迭代」）；**模式 B 完整 Mapping（MECE 企业池 + 组织架构图 + 四象限 + 市场覆盖度 Eval E1–E7 + 止损）仅在用户明确指令 / 长线季度刷新 / 公开池扫透后用户确认扩池时启动**（写回 §3「对口企业 Mapping」vN，只产名单与动作、不代跑平台，规范见 `sourcing-scout/references/mapping-framework.md`）；然后 Hunter Capture 插件抓简历 + `candidate-profile` 结构化 → `candidates/*.md`；搜索结果列表页用插件「列表粗筛」一键存 `candidates/_lists/`，粗筛判断交回本流程。**粗筛默认排除体制内监管编制**（证监局/银保监/公务员——除非岗位为高管级，2026-12-20 确立）。**细抓默认=粗筛 A 组全量，不做最优停止**（数量优先；配额用多城合并与跨案预算解决，不从细抓省）。**2026-12-25 用户拍板两条更新**：① **细抓减量**——红线在卡面已「明确冲突」者不细抓（例：英语红线，全部经历纯国内+语言线索零 → 归「挂起/电话预筛」；减量条件只能是**明确冲突**，「线索不足」仍细抓，沉默不是失败）；② **细抓并发**——用 `scripts/resume_batch_parallel.sh <ids文件> <并发3-4> <前缀> [--api]`：N worker 取模分片、启动错峰、**每 worker 独立随机间隔 10–15s（无规律指纹）**、断点续跑+三校验+STOP 文件风控联动；151 人串行 3h → 并发 ~20min。**2026-12-26 新增 API 模式**：`hlc resume --api` 直接调 `resume-view` 接口拿 JSON（不开页面、零渲染、零滚动），风控面最小；需常驻浏览器在跑，失败自动回退页面模式。**细抓节奏（2026-12-26 确立）**：`hlc resume` 自带 `resume_pace.json`——30-90s 随机间隔 + 每日 150 上限 + 验证码冷却 + 账号总量 300 上限（和 search/greet 共享 `today_activity.json`）；`hlc greet` 同理（`greet_pace.json`：120-300s 间隔 + 每日 50 上限）。**禁止 `--force` 跳过这些节奏**，风控看的是账号维度总量。`hlc resume` 页面模式**默认保持打开**（驻留+滚动拟真）；`hlc search` 结果页默认抓完即关，需人工复看加 `--keep-open` 留页（2026-12-20 上线） |
-| 有结构化档案，缺候选池 | ③ 人岗匹配 | `match-scorer`（**必须真调 skill：硬门槛 gate（过/不过/待核实 + severity）+ 5 维挂原文引用 + 证据等级 E1–E4 + 置信度 + 覆盖度 + 三角判定 + 需求—供给匹配 + 面试追问，禁止自创口径批量快打分**）；**细抓后不默认生成个性化招呼语**：逐人个性化版仅在用户明确指令后，按 `outreach-playbook/references/personalized-greeting.md` 四段式对指定对象生成（A 级优先，C 级只用 §2 岗位卡通用版；不做全员并行，2026-12-27 用户纠正），存档案 §3「触达弹药」节。发送另受门禁：候选池红线/口径问题未落定前只备不发（2026-12-19 绵阳科创投案确立）。**评分后清页规则：综合匹配分 <62 → `hlc closetab <res_id>` 自动关闭其常驻标签页；≥62 页面常驻**——Chrome 标签页=人工触达工作台，屏幕即池子（2026-12-20 确立） |
+| 有结构化档案，缺候选池 | ③ 人岗匹配 | `match-scorer`（**必须真调 skill：硬门槛 gate（过/不过/待核实 + severity）+ 5 维挂原文引用 + 证据等级 E1–E4 + 置信度 + 覆盖度 + 三角判定 + 需求—供给匹配 + 面试追问，禁止自创口径批量快打分**）；**细抓后不默认生成个性化招呼语**：逐人个性化版仅在用户明确指令后，按 `outreach-playbook/references/personalized-greeting.md` 四段式对指定对象生成（A 级优先，C 级只用 §2 岗位卡通用版；不做全员并行，2026-12-27 用户纠正），存档案 §3「触达弹药」节。发送另受门禁：候选池红线/口径问题未落定前只备不发（2026-12-19 绵阳科创投案确立）。**评分后清页规则：综合匹配分 <62 → `hlc closetab <res_id>` 自动关闭其常驻标签页；≥62 页面常驻**——Chrome 标签页=人工触达工作台，屏幕即池子（2026-12-20 确立）。**滚动批次流（2026-12-27 固化）**：细抓进行中即并行推进结构化与评分——命令序列见「滚动批次流命令速查」节（convert_raw_to_txt → profile_runner_parallel --workers 4 → build_match_manifest 自动打印 sub-agent prompt → Agent 工具派批 → pd151_assemble_pool 合并 → match_gate_check 校验）；**岗位卡必须先锁死再开细抓**；**批次 ≥10 人/批**，别逐人开会话（rubric 理解会漂移） |
 | 有候选池，候选人要复试 | ④ 复试辅导 | `interview-prep` |
 | **用户明确指令给指定候选人写个性化招呼语** / 触达中要话术口径（招呼后跟进、砍价、截胡、不回复、锁意向、报价） | ④ 触达沟通 | `outreach-playbook`（**仅指定对象的个性化招呼语四段式** + 异议口径库 + 意向锁定 + 漏斗回填；通话后仍走 `comm-note-structurer`） |
 | 候选池里有人要打电话 / 用户要「提纲」 | ④ 沟通纪要（前置） | 读 `references/hunter-interview-outline.md` 出《访谈提纲》→ 通话后走 `comm-note-structurer` |
@@ -95,12 +95,67 @@ metadata:
 1. **内存才是信号，页数不是**：不设「页数 >N 就清」的绝对阈值，**永远不要按页数一刀切**（Chrome 标签页=触达工作台，≥62 分页面常驻）。看 `memory_pressure` free% / `sysctl vm.swapusage` / Chrome RSS 决定要不要清（本案 free 低到 62MB、swap 10.9GB 才真出事）。正常内存下 5 页 10 页都不该动。
 2. **要清按优先级**：① 综合分 <62 → 按原规则 `hlc closetab`；② 细抓已成功、还没评分的 → 可临时清；③ ≥62 常驻页 / 正在操作的页 → 不动。清完复核内存是否回落。
 3. **页面数变少先确认是谁做的**（用户可能手动关）——问一句，不要自行补开。2026-12-24 曾把用户手动关页误判为 Chrome 丢页。
-4. **熔断恢复**：只 `hlc risk --clear` → 重跑；**不要 restart daemon**；daemon 死了才 `hlc daemon start`。
+4. **熔断恢复**：先看 `state/risk.json` 中是否有 `agent_flag: true`（账号级 Agent 检测标记）：
+   - **有 `agent_flag`（最严重）**：所有自动化命令保持阻塞，**不可用 `hlc risk --clear` 解除**。解除条件：先在猎聘官网人工确认无异常并正常使用 ≥ 1 天，再执行 `hlc risk --clear --confirm-agent-flag`。阻塞期间的细抓改由人工在网页端逐份查阅。
+   - **无 `agent_flag`（普通熔断）**：只 `hlc risk --clear` → 重跑；**不要 restart daemon**；daemon 死了才 `hlc daemon start`。
 5. **每份保存后立刻三校验**：url 含 res_id、`text` 长度 >500、不是 `account/login` 登录页；不过就删掉重抓。`hlc resume` 登录页假 ok bug 已修（networkidle 后再查 URL）。
-6. **细抓脚本自带 supervisor**：断点续跑（已有 ok 跳过）+ 每轮报 ok 数 + 自动 clear risk 续跑；失败关键字要匹配「停止记录」（`hlc risk` 本地熔断文案），否则会在熔断后空转。
+6. **细抓脚本自带 supervisor**：断点续跑（已有 ok 跳过）+ 每轮报 ok 数 + 自动 clear risk 续跑；失败关键字要匹配「停止记录」（`hlc risk` 本地熔断文案）+ **崩溃类错误**（`TargetClosedError`/`Connection closed`/`Browser closed`，2026-12-26 扩充），否则会在熔断后空转。
 7. **日志别接 `| tail`**（缓冲看不见进度）：`cmd > log 2>&1` 或 `tee`，每行带时间戳。
-8. **每 10–15 个 checkpoint**：查内存/页数/登录，并把这一批**立刻交下一阶段**（candidate-profile → match-scorer pipeline），别等 67 个全细抓完。
+8. **每 10–15 个 checkpoint**：查内存/页数/登录，并把这一批**立刻交下一阶段**（candidate-profile → match-scorer pipeline），别等 67 个全细抓完。具体命令见下方「滚动批次流命令速查」。
 9. **细抓后不默认全员补招呼语**：个性化版只在用户明确指令时，按 `outreach-playbook/references/personalized-greeting.md` 四段式对指定对象生成、写档案 §3「触达弹药」（A 级优先，其余用 §2 岗位卡通用版）；未下指令不做，不是所有候选人都值得个性化投入（2026-12-27 用户纠正，取代旧「细抓后先补全员招呼语」口径）。
+
+### 滚动批次流命令速查（2026-12-27 固化）
+
+> 细抓进行中即开跑，不等全部抓完。结构化/评分/合并都是无风控的文档环节，可与细抓并行。
+> **岗位卡未锁死前禁止开细抓**（卡面改动会让已评分作废）；**match 批次 ≥10 人/批**（逐人开会话 rubric 会漂移）。
+
+```bash
+# ① 细抓（滚动中，每 ~10 份落地跑一次下面的转换+结构化）
+scripts/resume_batch_parallel.sh <ids文件> 3 <前缀> --api
+
+# ② raw → txt（页眉剥除 + res_id 元数据头）
+python3 scripts/convert_raw_to_txt.py "candidates/_raw/<日期>_hlc细抓_<前缀>_A*.json" candidates/_txt <前缀>_
+
+# ③ 并行结构化（4 worker × batch_api.py；模型经当前网关可用 claude-opus-5-5）
+python3 scripts/profile_runner_parallel.py --workers 4 --model claude-opus-5-5 --env /nonexistent
+
+# ④ 生成 match 派工清单 + sub-agent prompt（自动打印，复制即用）
+python3 scripts/build_match_manifest.py --glob 'candidates/<日期>_*.md' --prefix <前缀> --batches <n>
+
+# ⑤ 派 sub-agent：把 build_match_manifest.py 输出的「批次 K」prompt 各发给一个
+#    Agent 工具调用（general-purpose），产出 _<前缀>_match_part{K}.md
+#    （主会话继续盯细抓，不阻塞）
+
+# ⑥ 全部 part 齐 → 合并候选池 + 闸门校验
+python3 scripts/pd151_assemble_pool.py candidates/_lists/_<前缀>_候选池.md \
+  candidates/_lists/_<前缀>_match_part*.md
+python3 skills/match-scorer/scripts/match_gate_check.py candidates/_lists/_<前缀>_候选池.md
+```
+
+滚动追加：第 ④ 步用 `--start <已有最大批次+1>`，第 ⑥ 步 part 全量重传。
+
+## 风控节奏总览（2026-12-26 确立，强制）
+
+> 起因：猎聘风控看的是**账号维度的候选人相关页面访问总量**，不是分开算。
+> 之前只给 `search` 加了节奏，`resume`（细抓）和 `greet`（打招呼）裸奔，
+> 导致"搜索 10 次 + 细抓 100 个 + 打招呼 30 个"在平台眼里是 140 次高频访问，
+> 但本地 `search_streak` 只有 10、`daily_search_count` 只有 10——系统以为没超量。
+
+**三层节奏（全部持久化在 `hunter-cli/state/`）：**
+
+| 层 | 文件 | 管什么 | 阈值 |
+|:--|:--|:--|:--|
+| 命令级 | `search_pace.json` / `resume_pace.json` / `greet_pace.json` | 各自最小间隔 + 每日上限 + 验证码冷却 | search: 15s/40次；resume: 30-90s/150次；greet: 120-300s/50次 |
+| 账号级 | `today_activity.json` | **所有候选人相关操作总数**（search+resume+greet+翻页） | 300 次/天硬上限 |
+| 熔断级 | `risk.json` | 验证码/账号异常 → 全局停止 | 需 `hlc risk --clear` 人工确认 |
+| **账号级 Agent 检测（2026-12-27 新增，最高级）** | `risk.json` 的 `agent_flag: true` | **所有 hlc 命令全部阻塞**（search/resume/greet/login） | **仅人工解除：官网正常使用≥1天 + `hlc risk --clear --confirm-agent-flag`；普通 `--clear` 会被拒绝** |
+
+**铁律**：
+- **禁止 `--force` 跳过节奏**——它只跳过"提醒"，不跳过"平台看到的行为"。
+- **API 模式（`hlc resume --api`）仍走同一套节奏**——不开页面但请求照样发，猎聘照样记账。
+- **细抓并发 ≤3**——再高就撞 `resume_min_interval_s`（30s），worker 会排队空转。
+- **触发验证码/账号异常 → 立即停**，`hlc risk --clear` 前不要重试任何命令。
+- **出现「第三方 AI Agent 工具」账号级提示（2026-12-27 惠集暖通案确立）→ 自动化性质已定，调慢/换姿势/换浏览器都无解**：立即全线停用所有自动化操作猎聘的命令（含 hlc 与任何 Safari/AppleScript 脚本），细抓改人工网页端查阅 + Hunter Capture 插件抓取，落盘数据继续走本地流水线（结构化/评分/报告不碰平台）。恢复自动化的唯一前置条件是账号标记消退且人工解除 `agent_flag`。
 
 ## 开始新案件
 1. 复制 `references/case-memory-template.md` 内容，新建 `案件档案_[客户简称]_[岗位简称]_[日期].md`。

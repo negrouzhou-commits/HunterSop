@@ -325,6 +325,7 @@ def main():
     ap.add_argument("target", help="文件或目录")
     ap.add_argument("--out", default="candidates", help="输出目录（默认 candidates/）")
     ap.add_argument("--model", default=MODEL, help=f"模型（默认 {MODEL}）")
+    ap.add_argument("--rid", default=None, help="猎聘 res_id_encode，写入 frontmatter（供断点续跑判定）")
     args = ap.parse_args()
 
     MODEL = args.model
@@ -346,6 +347,10 @@ def main():
             profile = structure(client, text)
             ts = datetime.now()
             content = render(profile, os.path.abspath(path), ts.strftime("%Y-%m-%d %H:%M:%S"))
+            # 2026-12-27：frontmatter 注入 res_id_encode（若 --rid 提供），
+            # 让 pd151_postprocess.py 的断点续跑判定能识别已结构化文件，避免重复处理
+            if args.rid and "res_id_encode:" not in content:
+                content = content.replace("来源:", f"res_id_encode: {args.rid}\n来源:", 1)
             out = save(args.out, content, build_filename(profile, ts.strftime("%Y-%m-%d_%H%M%S")))
             print(f"  ✓ {os.path.basename(path)} -> {os.path.basename(out)}  ({profile.page_type})")
             ok += 1

@@ -37,6 +37,6 @@
   "max_searches_per_day": 40,
   "max_resumes_per_day": 150,
   "max_greets_per_day": 50,
-  "max_daily_activity": 300
+  "max_daily_activity": 150
  }
 }
