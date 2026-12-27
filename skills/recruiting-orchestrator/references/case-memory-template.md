@@ -33,7 +33,7 @@
   - 绿线（加分项）：
 - 16 问：
 - 岗位陷阱（风险提示，不替你拍板）：
-- 招呼语（简短版，可直接粘贴）：
+- 招呼语（简短版·岗位卡通用版，全案 1 条，可直接粘贴；个性化版不写此处）：
 - 薪酬结构（底薪 / 浮动 / 长期激励，未写全标待核实）：
 - 首轮搜索词：
 
@@ -49,14 +49,24 @@
 - 原始素材路径（`save_raw:true` 时存 `candidates/_raw/`）：
 - 结构化档案路径（`candidate-profile` 输出 → `candidates/*.md`）：
 
+### 对口企业 Mapping（模式 B，仅明确指令时启动；append-only 版本化 v1/v2…）
+> 规范见 `sourcing-scout/SKILL.md` 与 `references/mapping-framework.md`；未下指令只做模式 A 轻量情报包，不默认全量 Mapping。
+
+- 版本 / 日期 / 要回答的问题 / 分母 N（及来源）：
+- MECE 企业池（A 甲方同构 / B 乙方服务商 / C 平台·大厂行业线 / D 邻接跨界·上下游；生态内推单列渠道层；已扫透标 🔴）+ 每家挂岗位卡依据：
+- 组织架构图（公开可证 L1–L3 文本树 + 职能等价 title + 来源 URL；未知标 🟡，不编造人名/汇报线）：
+- 四象限落位（X 同一道工程题接近度 / Y 可挖度；每家写 X/Y 依据与动作）：
+- 市场覆盖度 Eval（E1–E7；不足 80% 附「未覆盖清单 + 缺口原因」；与 §4 评分覆盖度区分）：
+- 动作与止损（交 `search-strategist` 的定向轮次 / 生态内推；预期 ROI 与止损阈值）：
+
 ### 搜索回执（每次 hlc search 后 append-only；Eval 依据）
 
 | 时间 | 命令（原样） | keyword | company | pages_fetched | count_dom | applied_filters | 闸门（过 / 驳） |
 |:--|:--|:--|:--|--:|--:|:--|:--|
 
-### 触达弹药（细抓完成后立即生成，append-only，每人一条）
+### 触达弹药（仅在明确指令后为指定候选人生成个性化版；append-only，每人一条；其余用岗位卡通用版）
 
-- 候选人 — 招呼语（简短版）：
+- 候选人 — 招呼语（个性化版·四段式，**仅明确指令指定的对象**，规范见 `outreach-playbook/references/personalized-greeting.md`）：
 - 发送状态（只备不发 / 已发）：
 
 ### 触达漏斗（每轮触达后 append-only，模板见 outreach-playbook/references/funnel-tracker-template.md）
