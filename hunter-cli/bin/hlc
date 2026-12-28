@@ -1,4 +1,13 @@
 #!/bin/zsh
 # Hunter Liepin CLI 入口（任意目录可用）
-export PYTHONPATH="/Users/zachchou/proj/Hunter/hunter-cli${PYTHONPATH:+:$PYTHONPATH}"
-exec "/Users/zachchou/proj/Hunter/hunter-cli/.venv/bin/python" -m hlc "$@"
+# 自动检测脚本位置，支持从任意目录调用
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+export PYTHONPATH="$PROJECT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+# 优先用项目 .venv，否则用系统 python3
+if [ -f "$PROJECT_DIR/.venv/bin/python" ]; then
+    exec "$PROJECT_DIR/.venv/bin/python" -m hlc "$@"
+else
+    exec python3 -m hlc "$@"
+fi

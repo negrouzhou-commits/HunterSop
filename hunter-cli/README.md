@@ -18,25 +18,64 @@
 | Agent 友好 | 所有命令支持 `--json`；逆向线索自动存档 `state/discovery.json` |
 | 无常驻 | 每条命令拉起→执行→关闭，不维护守护进程（杜绝连接残局） |
 
-## 安装 / 使用
+## 快速开始（新机器）
+
+```bash
+# 1. Clone 仓库
+git clone git@github.com:negrouzhou-commits/HunterSop.git
+cd HunterSop/hunter-cli
+
+# 2. 一键初始化（自动创建 venv、装依赖、初始化目录）
+./setup.sh
+
+# 3. 登录猎聘（扫码或账号密码，登录态保存到本地 profile）
+./bin/hlc login
+
+# 4. 启动常驻浏览器（可选，推荐——登录态常驻，命令更快）
+./bin/hlc daemon start
+
+# 5. 开始使用
+./bin/hlc search "嵌入式 CNC" --json
+./bin/hlc resume "<简历详情页URL>" --json
+```
+
+## 手动安装（如果不想用 setup.sh）
 
 ```bash
 cd hunter-cli
-python3.12 -m venv .venv && .venv/bin/pip install patchright   # 首次
-hlc login                    # 扫码登录一次（已登录则直接复用）
-hlc search "嵌入式 CNC" --json
-hlc resume "<简历详情页URL>" --json
-hlc risk --json              # 查看熔断状态
+
+# 1. 创建虚拟环境
+python3.12 -m venv .venv
+
+# 2. 激活虚拟环境
+source .venv/bin/activate  # macOS/Linux
+# 或 .venv\Scripts\activate  # Windows
+
+# 3. 安装依赖
+pip install -r requirements.txt
+
+# 4. 初始化目录
+mkdir -p state/profile config
+
+# 5. 登录
+./bin/hlc login
 ```
 
-`hlc` 命令已 symlink 到 `/opt/homebrew/bin/hlc`（指向 `bin/hlc`）。
+## 系统要求
+
+| 要求 | 说明 |
+|:--|:--|
+| Python | 3.10+（推荐 3.12） |
+| Chrome | 系统 Chrome / Chromium / Edge（有头模式，不支持无头） |
+| 操作系统 | macOS / Linux / Windows（需要图形界面） |
+| 网络 | 能访问 h.liepin.com |
 
 ## 命令
 
 | 命令 | 用途 |
 |:--|:--|
 | `login` | 打开 h.liepin.com 登录页等你扫码；登录态存入本地 profile |
-| `search [关键词] [--kws ...] [--company ...] [--pages N] [--city/--years/--edu/--filter]` | 搜索人才：双通道取数（接口截获优先，DOM 卡片兜底）。**公司定向用 `--company` 多公司一次搜**；可加关键词做组合搜索（公司框+关键词框+点搜索按钮=一次请求）；`--pages` 默认 1 页=30 卡，大厂/命中多时用 `--pages 2~3` |
+| `search [关键词] [--kws ...] [--company ...] [--pages N] [--city/--years/--edu/--filter]` | 搜索人才：双通道取数（接口截获优先，DOM 卡片兜底）。**公司定向用 `--company` 多公司一次搜**；可加关键词做组合搜索；`--pages` 默认 1 页=30 卡，大厂/命中多时用 `--pages 2~3` |
 | `resume <url>` | 读简历详情页正文（纯文本，结构化交给上层 AI） |
 | `closetab <res_id...>` | 关闭常驻浏览器里对应简历标签页（评分不过线清场） |
 | `greet <resume_id>` | 打开候选人沟通框（默认只填不发） |
@@ -48,61 +87,75 @@ hlc risk --json              # 查看熔断状态
 
 ```bash
 # ① 关键词搜（泛池）
-hlc search "海外 渠道 经理" --years "5-10年" --edu 本科 --pages 2
+hlc search "嵌入式" --edu 本科 --pages 2
 
-# ② 公司定向（多公司一次搜，不带关键词）
-hlc search --company 深南电路 --company 胜宏科技 --years 10年以上 --pages 2
+# ② 公司定向（多公司一次搜，推荐）
+hlc search --company 深南电路 --company 胜宏科技 --company 生益科技 --edu 本科 --pages 3
 
-# ③ 公司 + 关键词 组合（多公司 + 职位词，一次请求）
-hlc search "渠道" --company 海康威视 --company 大华股份 --company 宇视科技 \
-  --years "5-10年" --edu 本科 --pages 3
+# ③ 公司+关键词组合（公司框+关键词框+点搜索按钮=一次请求）
+hlc search "渠道" --company 海康威视 --company 大华股份 --company 宇视科技 --pages 3
 
-# ④ 职位名称框（title 字段精准匹配，2026-12-25 新增；比关键词全文搜干净——关键词全文会把简历里顺带
-#    提一句「渠道」的边缘人也带出来，职位框只匹配工作经历的 title 字段）
-hlc search --job 渠道总监 --range past --pages 2          # 过往职位（第 2 段及以后）也命中
-hlc search --job 渠道总监 --range present --pages 2       # 只匹配最近一段（现任渠道总监）
-hlc search --job 渠道经理 --company TENWAYS --company 大鱼智行 --pages 2   # 公司框+职位框一次请求
+# ④ 职位名称框搜索（按工作经历职位字段匹配，比关键词精准）
+hlc search --job "渠道总监" --company 海康威视 --pages 2
 
-# ⑤ 多职位词一次搜（2026-12-25 新增）：--job 可重复（或逗号分隔）→ 合成「词1 词2 词3」空格串写在同一职位框
-#    （平台规则：职位名称框关键词之间固定 OR；不是多 tag，该框是单选 AntD Select）
-hlc search --job 社群运营 --job 用户运营 --job 社媒运营 --city 深圳 --years 1-3年,3-5年,5-10年 --edu 本科 --pages 2
-
-# ⑥ 关键词「包含任意关键词」OR 模式（2026-12-25 新增）：默认 all=包含全部关键词（AND），any=包含任意（OR）
-hlc search "TikTok Instagram 海外社媒 出海 DTC" --match any --city 深圳 --pages 4
-
-# --range：all=全部职位（默认）/ present=目前职位 / past=过往职位（帮助页：三档匹配范围）
+# ⑤ 多城市合并（逗号分隔，一次搜索覆盖多城）
+hlc search "嵌入式" --city "成都,重庆,绵阳" --edu 本科 --pages 2
 ```
 
-> 教训（2026-12-23）：勿再用「公司名 职位词」关键词框逐家搜（旧做法，N 家=N 次配额、每家大厂只看 30 卡）；
-> 勿把旧案件档案的搜索命令当模板——以 `hlc search --help` 为准。细抓脚本 res_id 用 `scripts/hlc_resume_ids.py gen/check` 机器直拷，禁手抄。
-> 提效（2026-12-25，源自猎聘搜索帮助页 https://h.liepin.com/userrules/userrule?TABSTYPE=4#searchHelp）：
-> 找人页三个框——**职位名称（OR 逻辑，title 字段）**、**关键词（可选「包含全部/包含任意」）**、**公司名称（OR）**，
-> 框之间是「且」。职位/公司框右侧各有 全部/目前/过往 范围下拉。挖某个职能的人优先 `--job`（精度高），
-> 挖复合特征（title+技能词）用 `--job` + 关键词框或 `--job` + `--company` 组合。
-> 多 title 同职能岗（如「社群运营 / 用户运营 / 社媒运营」）= `--job` 重复多次，hlc 合成空格串「词1 词2 词3」
-> 一次请求（平台：职位名称框关键词间固定 OR；重叠卡自动去重）。⚠️ 该框是单选 AntD Select、**不是多 tag**：
-> 逐词点选会把词拼成一串（实测「社群运营用户运营社媒运营」= 废查询）；空格串后**不能 Esc**（清空输入框）、
-> **不能 Enter**（会选中第一个联想项）→ 直接点「搜索」按钮。底稿 `job` 为 `词1|词2`、`jobs` 为数组，文件名 `词1+词2@职位`。
-> 关键词框有「包含全部关键词 / 包含任意关键词」下拉（`.switch-keyword-type`），`--match any` 切 OR；
-> 只对关键词框有效（与 `--job` 同用时是 AND，不能混）。`--years` 只认平台预设档
-> （1-3年 / 3-5年 / 5-10年 / 10年以上，逗号可多选），**「2-8年」这类自定义区间挂不上**（需走页面「自定义」）。
+## 配置
 
-## 平台改版怎么办
+所有接口/选择器/节奏参数在 `config/hliepin.json`，平台改版改配置不改代码。
 
-1. `hlc sniff` 抓一轮真实操作的接口清单
-2. 对照 `state/sniff-*.json` 更新 `config/hliepin.json` 的 `api_patterns` / `card_selectors` / `input_selectors`
-3. 重试 `search`；仍不行再改代码
+关键配置项：
+- `pace.search_min_interval_s`：搜索最小间隔（默认 15s）
+- `pace.resume_min_interval_s`：细抓最小间隔（默认 30s）
+- `pace.greet_min_interval_s`：打招呼最小间隔（默认 120s）
+- `limits.max_daily_activity`：每日总操作上限（默认 150）
+- `limits.max_interactive_logins_per_24h`：24h 内交互式登录上限（默认 3）
 
-## 与 Hunter 工作流的关系
+## 风控说明
 
+hlc 有三层节奏控制（防平台风控）：
+
+| 层 | 文件 | 管什么 | 阈值 |
+|:--|:--|:--|:--|
+| 命令级 | `state/search_pace.json` 等 | 各自最小间隔 + 每日上限 | search: 15s/40次；resume: 30-90s/150次；greet: 120-300s/50次 |
+| 账号级 | `state/today_activity.json` | 所有候选人相关操作总数 | 150 次/天 |
+| 熔断级 | `state/risk.json` | 验证码/账号异常 → 全局停止 | 需 `hlc risk --clear` 人工确认 |
+
+**铁律**：
+- 禁止 `--force` 跳过节奏——它只跳过本地提醒，不跳过平台看到的行为
+- 触发验证码/账号异常 → 立即停，`hlc risk --clear` 前不要重试
+- 出现「第三方 AI Agent 工具」账号级提示 → 自动化性质已定，需人工解除 `agent_flag`
+
+## 常见问题
+
+### Q: 登录后 Cookie 过期了怎么办？
+A: 重新运行 `hlc login`，扫码或输密码重新登录。登录态保存在 `state/profile/` 里。
+
+### Q: 提示「未找到系统 Chrome」怎么办？
+A: 安装 Google Chrome / Chromium / Edge 任一即可。hlc 优先用系统 Chrome（有头模式，反检测更好）。
+
+### Q: Windows 能用吗？
+A: 可以，但需要图形界面（不能无头）。Windows 下 Chrome 路径会自动检测，或手动改 `hlc/browser.py` 的 `CHROME_HINTS`。
+
+### Q: Linux 服务器能用吗？
+A: 需要图形界面（X11/Wayland）。纯命令行服务器不行，因为 hlc 需要真实浏览器窗口（反检测要求）。
+
+### Q: 怎么看风控状态？
+A: `hlc risk` 查看当前熔断状态，`hlc risk --clear` 人工确认后解除。
+
+## 开发
+
+```bash
+# 运行测试
+cd hunter-cli
+.venv/bin/python -m unittest discover -s tests
+
+# 查看版本
+hlc --version
 ```
-hlc search（按案件搜索式） → 粗筛（岗位卡红线） → hlc resume（读选中的人）
-  → candidate-profile 结构化 → match-scorer 入池 → 案件档案
-触达类操作（打招呼/发消息）：v1 暂不实现，人工决策点保留。
-```
 
-## 边界与风险
+## 许可证
 
-- 本工具降低「被识别为自动化」的概率，**不消除账号风控**：量、节奏、转化率异常照样触发平台处置
-- 触达类命令（greet/发消息）刻意未实现；后续若加，必须带显式确认门
-- 仅自用；profile 里的登录态 = 你的账号凭证，勿外传 `state/` 目录
+私有项目，仅供内部使用。
