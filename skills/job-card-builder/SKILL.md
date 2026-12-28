@@ -69,7 +69,7 @@ metadata:
 - 红绿线各 ≥1，且每条可回溯 JD 原文或客户原话。
 - 关键词组 ≥6 组、每组 2–3 词，配了对应筛选器；硬门槛词与加分词已区分（「包含全部」vs「包含任意」）。
 - 抽查 1 组关键词 + 筛选器，拿到平台实搜能命中目标人群（不能命中则改）——**「抽查 1 组」只是最低要求，不是上限**：首屏 `count_dom ≥30` / `hint_pages` 提示还有 → 必须 `--pages 2~3`；公司定向必须真跑 `--company` 多公司组合搜；把 `pages_fetched / count_dom / company` 写进搜索回执，任一不过 Eval 判「驳」（见 orchestrator「搜索回执闸门」）。
-- 岗位卡含 **1 条简短版招呼语（岗位卡通用版）**（80–120 字、一段话；有公司 / 岗位 / 地点 / 薪资 / 卖点 / 收尾；不含硬门槛与内部信息）；未混入逐人个性化佐证（个性化版归 `outreach-playbook`，见 `references/personalized-greeting.md`）。
+- 岗位卡含 **1 条简短版招呼语（岗位卡通用版）**（80–120 字、一段话；有公司 / 岗位 / 地点 / 薪资 / 卖点 / 收尾；不含硬门槛与内部信息）；未混入逐人个性化佐证（个性化版归 `outreach-playbook`，见 `outreach-playbook/references/personalized-greeting.md`）。
 - 薪酬结构已拆（底薪/浮动/长期激励），未写全的标「待核实」。
 
 ### Step 5 写回档案
