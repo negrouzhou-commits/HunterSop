@@ -17,15 +17,48 @@ from patchright.sync_api import sync_playwright
 from . import config, risk
 
 CHROME_HINTS = [
+    # macOS
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    # Windows
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files\\Chromium\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Chromium\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    # Linux
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/chromium",
+    "/snap/bin/chromium",
 ]
 
 
 def find_system_chrome() -> str | None:
     import os
+    import platform
 
+    system = platform.system()
+
+    # Windows: check common install paths
+    if system == "Windows":
+        for p in CHROME_HINTS[3:9]:  # Windows paths
+            if os.path.exists(p):
+                return p
+        # Also check PATH
+        for exe in ["chrome", "chromium", "msedge"]:
+            try:
+                import subprocess
+                result = subprocess.run(["where", exe], capture_output=True, text=True)
+                if result.returncode == 0:
+                    return result.stdout.strip().split("\n")[0]
+            except Exception:
+                pass
+        return None
+
+    # macOS/Linux: check hints
     for p in CHROME_HINTS:
         if os.path.exists(p):
             return p

@@ -18,47 +18,37 @@
 | Agent 友好 | 所有命令支持 `--json`；逆向线索自动存档 `state/discovery.json` |
 | 无常驻 | 每条命令拉起→执行→关闭，不维护守护进程（杜绝连接残局） |
 
-## 快速开始（新机器）
+## 快速开始
+
+### macOS / Linux
 
 ```bash
 # 1. Clone 仓库
 git clone git@github.com:negrouzhou-commits/HunterSop.git
 cd HunterSop/hunter-cli
 
-# 2. 一键初始化（自动创建 venv、装依赖、初始化目录）
+# 2. 一键初始化（自动装环境 + 登录）
 ./setup.sh
 
-# 3. 登录猎聘（扫码或账号密码，登录态保存到本地 profile）
-./bin/hlc login
-
-# 4. 启动常驻浏览器（可选，推荐——登录态常驻，命令更快）
-./bin/hlc daemon start
-
-# 5. 开始使用
+# 3. 开始使用
 ./bin/hlc search "嵌入式 CNC" --json
-./bin/hlc resume "<简历详情页URL>" --json
 ```
 
-## 手动安装（如果不想用 setup.sh）
+### Windows
 
-```bash
-cd hunter-cli
+```powershell
+# 1. Clone 仓库
+git clone git@github.com:negrouzhou-commits/HunterSop.git
+cd HunterSop\hunter-cli
 
-# 1. 创建虚拟环境
-python3.12 -m venv .venv
+# 2. 一键初始化（PowerShell）
+.\setup.ps1
 
-# 2. 激活虚拟环境
-source .venv/bin/activate  # macOS/Linux
-# 或 .venv\Scripts\activate  # Windows
+# 或用批处理
+.\setup.bat
 
-# 3. 安装依赖
-pip install -r requirements.txt
-
-# 4. 初始化目录
-mkdir -p state/profile config
-
-# 5. 登录
-./bin/hlc login
+# 3. 开始使用
+.\.venv\Scripts\python.exe -m hlc search "嵌入式 CNC" --json
 ```
 
 ## 系统要求
@@ -69,6 +59,13 @@ mkdir -p state/profile config
 | Chrome | 系统 Chrome / Chromium / Edge（有头模式，不支持无头） |
 | 操作系统 | macOS / Linux / Windows（需要图形界面） |
 | 网络 | 能访问 h.liepin.com |
+
+### Windows 特别说明
+
+- **Python**：从 [python.org](https://www.python.org/downloads/) 下载，安装时勾选 "Add Python to PATH"
+- **Chrome**：安装 [Google Chrome](https://www.google.com/chrome/) 或 Microsoft Edge
+- **PowerShell**：Windows 10/11 自带；如需执行脚本，可能需要 `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`
+- **路径**：Windows 下 venv 在 `.venv\Scripts\` 而非 `.venv\bin\`
 
 ## 命令
 
@@ -137,7 +134,7 @@ A: 重新运行 `hlc login`，扫码或输密码重新登录。登录态保存�
 A: 安装 Google Chrome / Chromium / Edge 任一即可。hlc 优先用系统 Chrome（有头模式，反检测更好）。
 
 ### Q: Windows 能用吗？
-A: 可以，但需要图形界面（不能无头）。Windows 下 Chrome 路径会自动检测，或手动改 `hlc/browser.py` 的 `CHROME_HINTS`。
+A: 可以。Windows 下用 `setup.ps1` 或 `setup.bat` 初始化，Chrome 路径已自动适配。
 
 ### Q: Linux 服务器能用吗？
 A: 需要图形界面（X11/Wayland）。纯命令行服务器不行，因为 hlc 需要真实浏览器窗口（反检测要求）。
