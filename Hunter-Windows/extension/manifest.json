@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Hunter Capture — 候选人抓取",
-  "version": "2.0.0",
-  "description": "一键把当前页面抓取为结构化候选人档案（纯浏览器版，无需后台服务）",
-  "permissions": ["activeTab", "scripting", "storage", "downloads", "notifications"],
+  "version": "2.1.0",
+  "description": "一键把当前页面抓取为结构化候选人档案；搜索结果列表页可一键粗筛（本地服务优先，纯浏览器兜底）",
+  "permissions": ["activeTab", "scripting", "storage", "downloads", "notifications", "contextMenus"],
   "host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "background": {
     "service_worker": "background.js"
@@ -14,6 +14,12 @@
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
+    }
+  },
+  "commands": {
+    "capture-list": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "抓取当前页为搜索列表粗筛（搜索结果页用）"
     }
   },
   "options_page": "options.html",

@@ -45,6 +45,52 @@ const JSON_OUTPUT_INSTRUCTION = `
 const NOISE_KEYWORDS = ["金领券", "开抢", "已售出", "现在开始聊聊吧", "TA当前在线", "回复快", "查看大图", "举报该简历", "下载简历", "手机查看"];
 const NOISE_EXACT = new Set(["在线", "未读", "全部", "_2_", "2", "查看大图", "已读"]);
 
+// ---------- 搜索结果列表页（粗筛清单） ----------
+
+const LIST_SYSTEM_PROMPT = `你是一名资深猎头助理。用户给你一段从招聘网站「人才搜索结果列表页」抓取的 Markdown，里面是一批候选人卡片（猎聘 / BOSS 直聘等人才搜索结果）。
+
+请把每个候选人卡片提取成一条记录。规则：
+1. 只提取原文真实出现的信息，严禁编造或猜测；缺失字段留空。
+2. 页面上的筛选器、排序、分页、广告、运营位、功能按钮、平台提示都不是候选人，全部忽略。
+3. 每条记录的字段：name 姓名（保留原文写法，如「李先生」「张女士」）；title 当前职位；company 当前公司；location 城市；work_years 工作年限；degree 学历；salary 薪资（当前或期望，按原文标注）；status 求职状态或活跃度（如有）；keywords 该卡片上出现的技术/行业关键词（最多 6 个）；note 一句话概括该候选人的亮点或明显缺口（只基于原文，没有可写的就留空）。
+4. 同一人只保留一条；无法确认是候选人卡片的内容直接跳过。
+5. 按列表页原有顺序输出，不要排序、不要筛选、不要评价推荐。`;
+
+const LIST_JSON_INSTRUCTION = `
+
+输出要求：只输出一个 JSON 对象，不要用 markdown 代码块包裹，不要输出任何解释或额外文字。
+结构为 {"items": [...]}，每项字段如下（缺失字段用空字符串或空数组，严禁编造）：
+{"items": [{"name": "", "title": "", "company": "", "location": "", "work_years": "", "degree": "", "salary": "", "status": "", "keywords": [], "note": ""}]}`;
+
+// ---------- 本地服务（可选，优先直存候选库） ----------
+
+const LOCAL_SERVER = "http://127.0.0.1:8765";
+
+async function serverHealth() {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    const r = await fetch(LOCAL_SERVER + "/health", { signal: ctrl.signal });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postCapture(payload) {
+  const r = await fetch(LOCAL_SERVER + "/capture", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok) throw new Error(data.error || "HTTP " + r.status);
+  return data;
+}
+
 function cleanMarkdown(md) {
   const lines = md.split("\n");
   const out = [];
@@ -137,6 +183,26 @@ async function structure(markdown) {
     }
   }
   throw new Error("结构化失败（已重试 3 次）: " + (lastErr && lastErr.message));
+}
+
+async function structureList(markdown) {
+  const messages = [
+    { role: "system", content: LIST_SYSTEM_PROMPT + LIST_JSON_INSTRUCTION },
+    { role: "user", content: markdown },
+  ];
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const text = await chatCompletion(messages);
+      if (!text) { lastErr = new Error("模型未返回内容"); await sleep(1500); continue; }
+      const obj = parseJsonLenient(text);
+      return Array.isArray(obj && obj.items) ? obj.items : [];
+    } catch (e) {
+      lastErr = e;
+      await sleep(1500);
+    }
+  }
+  throw new Error("列表解析失败（已重试 3 次）: " + (lastErr && lastErr.message));
 }
 
 function renderMarkdown(p, url, capturedAt) {
@@ -270,6 +336,53 @@ function buildFilename(p) {
   return base + ".md";
 }
 
+function cell(s) {
+  return String(s || "").replace(/\n/g, " ").replace(/\|/g, "｜").trim();
+}
+
+function renderListMarkdown(items, url, capturedAt) {
+  const lines = [
+    "---",
+    "类型: 搜索列表粗筛",
+    "来源: " + (url || ""),
+    "抓取时间: " + (capturedAt || ""),
+    "人数: " + items.length,
+    "---",
+    "",
+    "# 搜索结果粗筛清单",
+    "",
+    "| # | 姓名 | 现职位 | 公司 | 城市 | 年限 | 学历 | 薪资 | 关键词 | 备注 |",
+    "|--:|:--|:--|:--|:--|:--|:--|:--|:--|:--|",
+  ];
+  items.forEach((it, i) => {
+    lines.push("| " + [
+      i + 1, it.name || "?", it.title, it.company, it.location,
+      it.work_years, it.degree, it.salary,
+      (it.keywords || []).join("、").slice(0, 80), it.note,
+    ].map(cell).join(" | ") + " |");
+  });
+  lines.push("");
+  lines.push("> 用法：把本文件发给 Claude（如「按 XX 案件粗筛这份清单，挑出值得细抓的」），或人工挑 3–5 人回平台打开详情页细抓。");
+  lines.push("");
+  return lines.join("\n").trim() + "\n";
+}
+
+function buildListFilename(data) {
+  const ts = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${ts.getFullYear()}-${pad(ts.getMonth() + 1)}-${pad(ts.getDate())}_${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}`;
+  const safe = (s) => String(s || "").replace(/[\\/:*?"<>|\r\n\t]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 40);
+  return `${stamp}-列表粗筛${safe(data && data.title) ? "-" + safe(data.title) : ""}.md`;
+}
+
+function buildListPromptPackage(cleaned) {
+  const instruction = `请把「--- 原文 ---」之后的内容整理成一张「搜索结果粗筛清单」Markdown 表格，列：# / 姓名 / 现职位 / 公司 / 城市 / 年限 / 学历 / 薪资 / 关键词 / 备注。
+规则：只提取原文真实出现的信息，严禁编造；筛选器、分页、广告、运营位不是候选人，全部忽略；同一人只留一条；按原顺序输出。`;
+  return "# 待粗筛：搜索列表原文\n\n" +
+    "请把下面内容粘贴到豆包 / 千问 / WorkBuddy 等任意 AI 对话里，即可得到粗筛清单。\n\n" +
+    instruction + "\n\n--- 原文 ---\n\n" + cleaned;
+}
+
 async function extract(tabId) {
   await chrome.scripting.executeScript({ target: { tabId }, files: ["lib/turndown.js"] });
   const results = await chrome.scripting.executeScript({ target: { tabId }, func: extractPage });
@@ -310,9 +423,23 @@ chrome.action.onClicked.addListener(async (tab) => {
     const cleaned = cleanMarkdown(data.markdown || "");
     if (!cleaned) throw new Error("页面内容为空，可能未加载完成或不可抓取");
 
+    const capturedAt = new Date().toLocaleString("zh-CN", { hour12: false });
+
+    // 本地服务在跑且已配 Key → 直接落盘候选库，无需下载搬运
+    const health = await serverHealth();
+    if (health && health.has_key) {
+      try {
+        const saved = await postCapture({ markdown: data.markdown, url: data.url, title: data.title });
+        await setBadge("✓", "#1a7f37");
+        notify("已存入候选库", saved.filename || "");
+        return;
+      } catch (e) {
+        console.warn("[Hunter] 本地服务抓取失败，转浏览器模式：", e);
+      }
+    }
+
     const cfg = await getConfig();
     const s = resolveSettings(cfg);
-    const capturedAt = new Date().toLocaleString("zh-CN", { hour12: false });
 
     let result;
     if (s.apiKey && s.baseUrl) {
@@ -341,6 +468,83 @@ chrome.action.onClicked.addListener(async (tab) => {
     notify("抓取失败", msg);
     console.error("[Hunter]", e);
   }
+});
+
+// ---------- 列表粗筛：右键插件图标 / 网页右键 / 快捷键 ----------
+
+async function captureList(tabId) {
+  try {
+    await setBadge("…", "#888888");
+    const data = await extract(tabId);
+    const cleaned = cleanMarkdown(data.markdown || "");
+    if (!cleaned) throw new Error("页面内容为空，可能未加载完成或不可抓取");
+
+    const capturedAt = new Date().toLocaleString("zh-CN", { hour12: false });
+
+    // 1) 本地服务在跑且已配 Key → 直接落盘 candidates/_lists/
+    const health = await serverHealth();
+    if (health && health.has_key) {
+      try {
+        const saved = await postCapture({ markdown: data.markdown, url: data.url, title: data.title, mode: "list" });
+        await setBadge("✓", "#1a7f37");
+        notify("粗筛清单已存候选库", (saved.count != null ? saved.count + " 人 · " : "") + (saved.filename || ""));
+        return;
+      } catch (e) {
+        console.warn("[Hunter] 本地服务列表抓取失败，转浏览器模式：", e);
+      }
+    }
+
+    // 2) 浏览器直连 LLM → 结果页展示 + 下载
+    const cfg = await getConfig();
+    const s = resolveSettings(cfg);
+    if (s.apiKey && s.baseUrl) {
+      const items = await structureList(cleaned);
+      const content = renderListMarkdown(items, data.url, capturedAt);
+      const result = {
+        mode: "list",
+        title: "粗筛清单（" + items.length + " 人）",
+        filename: buildListFilename(data),
+        content,
+      };
+      await chrome.storage.local.set({ lastResult: result });
+      await chrome.tabs.create({ url: chrome.runtime.getURL("result.html") });
+      await setBadge("✓", "#1a7f37");
+      notify("列表已粗筛", result.title);
+      return;
+    }
+
+    // 3) 都没有 → 生成待粗筛提示包
+    const content = buildListPromptPackage(cleaned);
+    const result = { mode: "raw", title: "待粗筛", content, filename: null };
+    await chrome.storage.local.set({ lastResult: result });
+    await chrome.tabs.create({ url: chrome.runtime.getURL("result.html") });
+    await setBadge("raw", "#9a6700");
+    notify("已生成粗筛指令", "复制后粘贴到你的豆包 / 千问 / WorkBuddy 即可");
+  } catch (e) {
+    await setBadge("✗", "#cf222e");
+    const msg = (e && e.message) ? e.message : String(e);
+    notify("列表抓取失败", msg);
+    console.error("[Hunter]", e);
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id: "hunter-capture-list",
+    title: "抓取本页为搜索列表粗筛（搜索结果页用）",
+    contexts: ["action", "page"],
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "hunter-capture-list" && tab && tab.id) captureList(tab.id);
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== "capture-list") return;
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    if (tabs && tabs[0] && tabs[0].id) captureList(tabs[0].id);
+  });
 });
 
 function setBadge(text, color) {
