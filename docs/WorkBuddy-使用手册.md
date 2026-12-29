@@ -61,7 +61,64 @@
 2. 打开 WorkBuddy 的技能/插件设置页，把整个 `skills` 文件夹导入或拷贝到它的技能目录（按 WorkBuddy 自己的说明操作）。
 3. 装好后新开对话，说「你有哪些技能」确认能看到 招聘流程主控 / 岗位卡 / 候选人档案 这类技能。
 
-### B2. 开一个案件
+### B2. 可选：装后台服务（让抓取自动落盘）
+
+> 装了它，点插件抓的人**自动存成文件**，不用每次手动复制粘贴；WorkBuddy 有文件读写能力时可以直接读这些文件。不装也能用（走路线 A 的手动粘贴）。
+
+**Windows 安装（双击三步）：**
+
+1. 双击 Hunter 包里的 `Hunter-Windows\install.bat`。
+   - 第一步自动检查 Python：没有会提示去 python.org 装 3.10+（安装时**务必勾选 "Add Python to PATH"**），装完重跑 install.bat。
+2. 弹出记事本时，把 `OPENAI_API_KEY=` 后面换成你的 key（DeepSeek / 豆包方舟 / 千问百炼都行），保存关闭，安装自动继续。
+3. 看到「安装完成」即成功：服务已在后台运行，且**开机自启**，以后不用管。
+
+**验证**：浏览器打开 `http://127.0.0.1:8765/` 能看到服务配置页；再抓一个候选人，`candidates\` 文件夹里出现 `.md` 档案即闭环。
+
+**日常管理**：
+
+| 想做什么 | 怎么做 |
+|:--|:--|
+| 改 Key / 换提供商 | 浏览器开 `http://127.0.0.1:8765/` 直接改 |
+| 服务好像没反应 | 任务管理器找 `pythonw.exe`；没有就重新双击 install.bat（重装不会丢配置） |
+| 抓取结果存哪 | Hunter 包的 `candidates\` 文件夹（`_raw\` 是原文备份） |
+| 卸载 | 删 Startup 文件夹里的 `HunterCapture.bat`（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`）即可 |
+
+**macOS 用户**（如果你在 mac 上配 WorkBuddy）：`bash scripts/install_service.sh` 注册 launchd 后台服务，其余同。
+
+### B3. 可选：装 hlc（猎聘自动化——最重的一档，想清楚再装）
+
+> hlc 是命令行工具，让 AI 驱动 Chrome **自动搜猎聘、批量细抓简历、打招呼**。它开的是你的猎聘账号，**风控（限流/验证码/账号标记）都记在你账号上**——这是它跟前两档的本质区别。
+
+**前置**：Python 3.10+（PATH 里）、Chrome 或 Edge、**你本人的猎聘猎头账号**。
+
+**Windows 安装（PowerShell）：**
+
+```powershell
+cd Hunter包所在目录\hunter-cli
+.\setup.ps1        # 自动建虚拟环境+装依赖；弹「是否现在登录」时选 y
+                   # Chrome 弹出猎聘登录页 → 你本人扫码/输密码登录
+```
+
+装完验证 + 首跑冒烟（强制小样，别跳过）：
+
+```powershell
+.\.venv\Scripts\python.exe -m hlc search "风控" --pages 1 --json
+# 看返回：page_title 正常、有 count_dom 数字 = 通；出现「安全中心」/safe.liepin.com = 被风控，立即停手
+```
+
+日常命令用 `.\bin\hlc.ps1`（或把 `.venv\Scripts` 加进 PATH 后直接 `hlc`）。
+
+**装了 hlc 必须守的规矩**（铁律，违约的下场是账号被标记、全自动化停用）：
+
+1. 所有节奏参数（搜索间隔/每日上限/冷却）**禁止 `--force` 跳过**；
+2. 每日总量多案共享：搜索 40 次、细抓 150 人、打招呼 50 人封顶，到量即停次日再来；
+3. 新装机器第一轮减半（一次 1–2 轮搜索，中间人工浏览打断）；
+4. 弹验证码/「账号异常」→ 立即停止一切自动化，人工在网页端正常用 ≥1 天后再恢复；
+5. WorkBuddy 若没有可靠的命令行执行能力，**别让它跑 hlc**——hlc 自动化建议配 Claude Code（见 `INSTALL.md` L3），WorkBuddy 负责对话层（出岗位卡/判粗筛/写话术）。
+
+**macOS / Linux**：`cd hunter-cli && ./setup.sh`，其余同。
+
+### B4. 开一个案件
 
 对 WorkBuddy 说：
 
@@ -69,7 +126,7 @@
 
 装了 skills 的 WorkBuddy 会自动建一份**案件档案**（Markdown），后续所有产出（岗位卡、粗筛、匹配、报告）都写回这份档案，进度不丢。
 
-### B3. 日常推进（每个阶段一句话）
+### B5. 日常推进（每个阶段一句话）
 
 | 你说 | 它做什么 |
 |:--|:--|
@@ -81,7 +138,7 @@
 | 「沟通完，笔记如下：……」 | 生成沟通纪要，回填档案 |
 | 「出推荐报告」 | 阶段⑤：7 模块推荐报告 |
 
-### B4. WorkBuddy 路线的边界（重要）
+### B6. WorkBuddy 路线的边界（重要）
 
 - **没有本地文件读写能力时**：案件档案让 WorkBuddy 输出全文，你手动存成 .md；下次对话把它粘贴回去说「继续这个案件」。
 - **平台自动化（猎聘自动搜索/细抓）在 WorkBuddy 下不推荐**：需要 PowerShell 跑脚本 + 有头 Chrome + 你本人扫码登录，且要严格遵守防风控节奏。这条线建议用 Claude Code（配合 `INSTALL.md` 的 L3 档位），WorkBuddy 管对话层。
