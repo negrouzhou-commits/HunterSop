@@ -50,7 +50,7 @@ py -3 scripts\verify.py --quick      # Windows
 ## skills 装到你的 AI 宿主
 
 - **Claude Code**：本仓库的 `.claude/skills` 已指向 `skills/`（Windows 用 `mklink /J .claude\skills ..\skills`）。
-- **WorkBuddy / 其它宿主**：把 `skills/` 整目录拷进宿主的 skill 根目录即可。
+- **WorkBuddy / 其它宿主**：把 `skills/` 整目录拷进宿主的 skill 根目录即可。WorkBuddy 用户请看一步步图文手册：[`docs/WorkBuddy-使用手册.md`](docs/WorkBuddy-使用手册.md)（纯插件流 + skills 流两条路线）。
 
 ## 已知坑速查
 
