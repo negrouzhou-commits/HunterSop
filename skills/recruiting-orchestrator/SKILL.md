@@ -27,7 +27,7 @@ metadata:
 | 无档案 / 用户说「开始新案件」 | 启动 | 复制 `references/case-memory-template.md` 建新档案 |
 | 有客户与岗位，缺岗位卡 | ① 岗位分析 | `job-card-builder` |
 | **岗位卡完成，首次搜索前** | ①→② 搜索策略设计（强制门禁） | **`search-strategist`**：拿岗位卡红线对照猎聘筛选器能力表，产出逐轮搜索计划（每轮框组合/开关取舍/预期跳过率/配额预算）写回档案 §3 顶部，**经用户确认后才开跑**；每轮回填实际卡数/跳过率，>60% 且超预期必须换姿势，禁止原样重跑；复盘（阶段⑦）时对策略本身做五指标 Eval 回填案例库（2026-12-25 车泰斗案 73% 跳过率确立） |
-| 有岗位卡/搜索式，开始寻访 | ② 寻访抓取 | 前置可选：`sourcing-scout` — **默认模式 A 轻量情报包**（四类公开信号，写回档案 §3「搜索迭代」）；**模式 B 完整 Mapping（MECE 企业池 + 组织架构图 + 四象限 + 市场覆盖度 Eval E1–E7 + 止损）仅在用户明确指令 / 长线季度刷新 / 公开池扫透后用户确认扩池时启动**（写回 §3「对口企业 Mapping」vN，只产名单与动作、不代跑平台，规范见 `sourcing-scout/references/mapping-framework.md`）；然后 Hunter Capture 插件抓简历 + `candidate-profile` 结构化 → `candidates/*.md`；搜索结果列表页用插件「列表粗筛」一键存 `candidates/_lists/`，粗筛判断交回本流程。**粗筛默认排除体制内监管编制**（证监局/银保监/公务员——除非岗位为高管级，2026-12-20 确立）。**细抓默认=粗筛 A 组全量，不做最优停止**（数量优先；配额用多城合并与跨案预算解决，不从细抓省）。**2026-12-25 用户拍板两条更新**：① **细抓减量**——红线在卡面已「明确冲突」者不细抓（例：英语红线，全部经历纯国内+语言线索零 → 归「挂起/电话预筛」；减量条件只能是**明确冲突**，「线索不足」仍细抓，沉默不是失败）；② **细抓并发**——用 `scripts/resume_batch_parallel.sh <ids文件> <并发3-4> <前缀> [--api]`：N worker 取模分片、启动错峰、**每 worker 独立随机间隔 10–15s（无规律指纹）**、断点续跑+三校验+STOP 文件风控联动；151 人串行 3h → 并发 ~20min。**2026-12-26 新增 API 模式**：`hlc resume --api` 直接调 `resume-view` 接口拿 JSON（不开页面、零渲染、零滚动），风控面最小；需常驻浏览器在跑，失败自动回退页面模式。**细抓节奏（2026-12-26 确立）**：`hlc resume` 自带 `resume_pace.json`——30-90s 随机间隔 + 每日 150 上限 + 验证码冷却 + 账号总量 300 上限（和 search/greet 共享 `today_activity.json`）；`hlc greet` 同理（`greet_pace.json`：120-300s 间隔 + 每日 50 上限）。**禁止 `--force` 跳过这些节奏**，风控看的是账号维度总量。`hlc resume` 页面模式**默认保持打开**（驻留+滚动拟真）；`hlc search` 结果页默认抓完即关，需人工复看加 `--keep-open` 留页（2026-12-20 上线） |
+| 有岗位卡/搜索式，开始寻访 | ② 寻访抓取 | 前置可选：`sourcing-scout` — **默认模式 A 轻量情报包**（四类公开信号，写回档案 §3「搜索迭代」）；**模式 B 完整 Mapping（MECE 企业池 + 组织架构图 + 四象限 + 市场覆盖度 Eval E1–E7 + 止损）仅在用户明确指令 / 长线季度刷新 / 公开池扫透后用户确认扩池时启动**（写回 §3「对口企业 Mapping」vN，只产名单与动作、不代跑平台，规范见 `sourcing-scout/references/mapping-framework.md`）；然后 Hunter Capture 插件抓简历 + `candidate-profile` 结构化 → `candidates/*.md`；搜索结果列表页用插件「列表粗筛」一键存 `candidates/_lists/`，粗筛判断交回本流程。**粗筛默认排除体制内监管编制**（证监局/银保监/公务员——除非岗位为高管级，2026-12-20 确立）。**细抓默认=粗筛 A 组全量，不做最优停止**（数量优先；配额用多城合并与跨案预算解决，不从细抓省）。**2026-12-25 用户拍板两条更新**：① **细抓减量**——红线在卡面已「明确冲突」者不细抓（例：英语红线，全部经历纯国内+语言线索零 → 归「挂起/电话预筛」；减量条件只能是**明确冲突**，「线索不足」仍细抓，沉默不是失败）；② **细抓并发**——用 `python3 scripts/resume_batch_parallel.py <ids文件> <并发3-4> <前缀> [--api]`（跨平台，2026-12-28 起；Windows 用 `py -3`）：N worker 取模分片、启动错峰、**每 worker 独立随机间隔 10–15s（无规律指纹）**、断点续跑+三校验+STOP 文件风控联动；151 人串行 3h → 并发 ~20min。**2026-12-26 新增 API 模式**：`hlc resume --api` 直接调 `resume-view` 接口拿 JSON（不开页面、零渲染、零滚动），风控面最小；需常驻浏览器在跑，失败自动回退页面模式。**细抓节奏（2026-12-26 确立）**：`hlc resume` 自带 `resume_pace.json`——30-90s 随机间隔 + 每日 150 上限 + 验证码冷却 + 账号总量 300 上限（和 search/greet 共享 `today_activity.json`）；`hlc greet` 同理（`greet_pace.json`：120-300s 间隔 + 每日 50 上限）。**禁止 `--force` 跳过这些节奏**，风控看的是账号维度总量。`hlc resume` 页面模式**默认保持打开**（驻留+滚动拟真）；`hlc search` 结果页默认抓完即关，需人工复看加 `--keep-open` 留页（2026-12-20 上线） |
 | 有结构化档案，缺候选池 | ③ 人岗匹配 | `match-scorer`（**必须真调 skill：硬门槛 gate（过/不过/待核实 + severity）+ 5 维挂原文引用 + 证据等级 E1–E4 + 置信度 + 覆盖度 + 三角判定 + 需求—供给匹配 + 面试追问，禁止自创口径批量快打分**）；**细抓后不默认生成个性化招呼语**：逐人个性化版仅在用户明确指令后，按 `outreach-playbook/references/personalized-greeting.md` 四段式对指定对象生成（A 级优先，C 级只用 §2 岗位卡通用版；不做全员并行，2026-12-27 用户纠正），存档案 §3「触达弹药」节。发送另受门禁：候选池红线/口径问题未落定前只备不发（2026-12-19 绵阳科创投案确立）。**评分后清页规则：综合匹配分 <62 → `hlc closetab <res_id>` 自动关闭其常驻标签页；≥62 页面常驻**——Chrome 标签页=人工触达工作台，屏幕即池子（2026-12-20 确立）。**滚动批次流（2026-12-27 固化）**：细抓进行中即并行推进结构化与评分——命令序列见「滚动批次流命令速查」节（convert_raw_to_txt → profile_runner_parallel --workers 4 → build_match_manifest 自动打印 sub-agent prompt → Agent 工具派批 → pd151_assemble_pool 合并 → match_gate_check 校验）；**岗位卡必须先锁死再开细抓**；**批次 ≥10 人/批**，别逐人开会话（rubric 理解会漂移） |
 | 有候选池，候选人要复试 | ④ 复试辅导 | `interview-prep` |
 | **用户明确指令给指定候选人写个性化招呼语** / 触达中要话术口径（招呼后跟进、砍价、截胡、不回复、锁意向、报价） | ④ 触达沟通 | `outreach-playbook`（**仅指定对象的个性化招呼语四段式** + 异议口径库 + 意向锁定 + 漏斗回填；通话后仍走 `comm-note-structurer`） |
@@ -111,7 +111,8 @@ metadata:
 
 ```bash
 # ① 细抓（滚动中，每 ~10 份落地跑一次下面的转换+结构化）
-scripts/resume_batch_parallel.sh <ids文件> 3 <前缀> --api
+# 跨平台（2026-12-28 起，macOS/Linux/Windows 同一命令；旧 .sh 版仅 mac 历史案可用）：
+python3 scripts/resume_batch_parallel.py <ids文件> 3 <前缀> --api   # Windows 用 py -3 或 python
 
 # ② raw → txt（页眉剥除 + res_id 元数据头）
 python3 scripts/convert_raw_to_txt.py "candidates/_raw/<日期>_hlc细抓_<前缀>_A*.json" candidates/_txt <前缀>_
@@ -131,6 +132,8 @@ python3 scripts/pd151_assemble_pool.py candidates/_lists/_<前缀>_候选池.md 
   candidates/_lists/_<前缀>_match_part*.md
 python3 skills/match-scorer/scripts/match_gate_check.py candidates/_lists/_<前缀>_候选池.md
 ```
+
+> **Windows 命令名**：下文所有 `python3` 在 Windows 上用 `py -3`（或装好的 `python`）；`scripts/` 相对仓库根执行。
 
 滚动追加：第 ④ 步用 `--start <已有最大批次+1>`，第 ⑥ 步 part 全量重传。
 
@@ -179,7 +182,7 @@ python3 skills/match-scorer/scripts/match_gate_check.py candidates/_lists/_<前�
 
 ## git 提交纪律（2026-12-25 用户确立）
 
-- **skill / 工具代码 / SOP 的改动** → 提交到 **HunterSop 远程仓库**：`git@github.com:negrouzhou-commits/HunterSop.git`（远程名 `sop`，本地路径 `/Users/zachchou/proj/Hunter`，提交时只 add `skills/`、`hunter-cli/`（代码与 README，不含 `hunter-cli/state/`）、`scripts/`、`案件档案模板.md`、`README.md` 等流程资产）。
+- **skill / 工具代码 / SOP 的改动** → 提交到 **HunterSop 远程仓库**：`git@github.com:negrouzhou-commits/HunterSop.git`（远程名 `sop`，本地路径即本仓库克隆根——每台机器不同，用 `git remote get-url sop` 确认，不要硬编码），提交时只 add `skills/`、`hunter-cli/`（代码与 README，不含 `hunter-cli/state/`）、`scripts/`、`案件档案模板.md`、`README.md` 等流程资产）。
 - **判断"某文件该不该进 sop"看性质不看现状**：目录在 sop 里缺席 ≠ 不该收（2026-12-25 教训：hunter-cli 因「sop 里没有」被误判为 Hunter 专属，漏提交一晚改动后补收）。工具代码（hlc CLI、lint/校验脚本）、skill、流程模板都属 sop；拿不准就问用户，别自行划界。
 - **案件相关一律不提交任何远程**：`案件/`、`candidates/`、`岗位/`、`客户信息/`、`推荐报告/`、`侯选人简历/` 等业务数据不进 HunterSop（含候选人隐私与业务机密）。
 - 两个远程各司其职：`origin` = Hunter 全量备份（vault 定期自动备份，勿手动提交案件外改动）；`sop` = HunterSop 纯流程资产。手动提交时**只对明确路径 add，禁止 `git add -A`/`git add .`**。

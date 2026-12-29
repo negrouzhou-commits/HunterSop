@@ -2,7 +2,7 @@
 
 > 一份照着跑的说明书。给「人 + Agent」一起看：人负责决策，Agent 负责取证和产出。
 >
-> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁）。
+> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁，macOS/Linux）与 `scripts/verify.py`（Windows 等无 bash 环境用，同一套四门禁）。
 
 ---
 
@@ -101,9 +101,9 @@ hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 - `--company` —— 公司定向必须真跑多公司组合搜，不能拿「公司名 + 渠道」关键词框逐家搜。
 - **旧案档案里的搜索记录是历史快照，不是当前用法。** 以 `hlc search --help` 和本文为准。
 
-**细抓并发**（151 人串行 3h → 并发 ~20min）：
+**细抓并发**（151 人串行 3h → 并发 ~20min；跨平台 2026-12-28 起）：
 ```bash
-scripts/resume_batch_parallel.sh <ids文件> <并发3-4> <前缀>
+python3 scripts/resume_batch_parallel.py <ids文件> <并发3-4> <前缀>   # Windows 用 py -3
 ```
 N worker 取模分片、启动错峰、每 worker 独立随机间隔 5–15s、断点续跑 + 三校验 + STOP 文件风控联动。
 

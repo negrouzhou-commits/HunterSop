@@ -1,0 +1,77 @@
+name: cross-platform
+
+# 三平台矩阵验证：单测 + 纯 Python 门禁（不碰平台/不登录，风控零风险）。
+# 有头 Chrome 的真实链路（login/search/resume）仍需人工在实体机冒烟——CI 验不了。
+
+on:
+  push:
+    branches: [main, cross-platform]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Set PYTHONUTF8 (Windows console encoding)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "PYTHONUTF8=1" >> "$GITHUB_ENV"
+
+      - name: Create hunter-cli venv (no deps needed for unit tests)
+        shell: bash
+        run: |
+          cd hunter-cli
+          python -m venv .venv
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./.venv/Scripts/python.exe -m pip install --quiet patchright
+          else
+            ./.venv/bin/python -m pip install --quiet patchright
+          fi
+
+      - name: Run unit tests (unittest, cross-platform suite included)
+        shell: bash
+        run: |
+          cd hunter-cli
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./.venv/Scripts/python.exe -m unittest discover -s tests
+          else
+            ./.venv/bin/python -m unittest discover -s tests
+          fi
+
+      - name: Run verify.py --only lint (skill consistency, platform-neutral)
+        shell: bash
+        run: python scripts/verify.py --only lint
+
+      - name: Syntax-check all pipeline scripts
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import ast, glob, sys
+          bad = []
+          for f in glob.glob('scripts/*.py'):
+              try:
+                  ast.parse(open(f, encoding='utf-8').read())
+              except SyntaxError as e:
+                  bad.append(f"{f}: {e}")
+          for f in glob.glob('skills/*/scripts/*.py'):
+              try:
+                  ast.parse(open(f, encoding='utf-8').read())
+              except SyntaxError as e:
+                  bad.append(f"{f}: {e}")
+          if bad:
+              print('\n'.join(bad))
+              sys.exit(1)
+          print(f'syntax OK ({len(glob.glob("scripts/*.py"))} + {len(glob.glob("skills/*/scripts/*.py"))} files)')
+          EOF

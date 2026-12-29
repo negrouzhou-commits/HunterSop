@@ -25,7 +25,12 @@ import sys
 import threading
 import time
 
-PY = 'server/.venv/bin/python'
+# venv python 路径按平台选：POSIX 是 bin/python，Windows 是 Scripts\python.exe
+_VENV_PY = ('server/.venv/Scripts/python.exe' if os.name == 'nt'
+            else 'server/.venv/bin/python')
+PY = _VENV_PY if os.path.exists(_VENV_PY) else ('server/.venv/bin/python'
+                                                if os.path.exists('server/.venv/bin/python')
+                                                else _VENV_PY)
 BATCH = 'skills/candidate-profile/scripts/batch_api.py'
 TXT = 'candidates/_txt'
 DONE = 'candidates/_txt_done'

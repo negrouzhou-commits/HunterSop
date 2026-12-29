@@ -23,6 +23,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 
@@ -31,7 +32,9 @@ LIEPIN_PACE = {
     "batch_max": 8,
     "per_minute_max": 10,
     "cooldown_sec": 900,  # 熔断后强制冷却 15 分钟，防止人工验证后立刻高频重试
-    "stop_file": os.environ.get("HUNTER_PACE_STOP", "/tmp/liepin_pace_stop"),
+    "stop_file": os.environ.get(
+        "HUNTER_PACE_STOP",
+        os.path.join(tempfile.gettempdir(), "liepin_pace_stop")),  # 跨平台（原 /tmp 硬编码，Windows 无 /tmp）
 }
 
 # 2026-12-27 10:55 新增：猎聘在网页端明示「检测到第三方 AI Agent 工具访问猎聘」，

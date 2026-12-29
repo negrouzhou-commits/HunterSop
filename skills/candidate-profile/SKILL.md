@@ -138,7 +138,7 @@ metadata:
 
 ## 与网页抓取工具配合（Hunter 项目）
 
-- 浏览器插件 + 本地服务位于 `/Users/zachchou/proj/Hunter/`（`extension/` + `server/`）。
+- 浏览器插件 + 本地服务位于 Hunter 仓库根（`extension/` + `server/`；本仓库克隆到哪就在哪，默认随本 skill 安装包分发，不再依赖绝对路径）。
 - 服务已注册为常驻后台服务（macOS launchd / Windows 开机自启），**用户无需手动启动**，只需在浏览器点图标。
 - 流程：浏览器点图标抓当前页 → 服务清洗噪音 → 结构化 → 档案落 `candidates/`（文件名 `日期-姓名-公司.md`），原始内容落 `candidates/_raw/`。
 - 若 `_raw` 已存在但档案不全，用本 skill 重新处理 `_raw` 原文即可补齐字段。

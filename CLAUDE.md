@@ -54,8 +54,9 @@ node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
 ## 验收门禁（所有流水线的收尾，唯一真相源）
 
 ```bash
-bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项
+bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项（macOS/Linux）
 bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wiring）
+python3 scripts/verify.py           # 跨平台版（Windows 原生用这个；参数同上）
 ```
 
 - 门禁 1 `hunter-cli` 单元测试：`cd hunter-cli && ./.venv/bin/python -m unittest discover -s tests`
