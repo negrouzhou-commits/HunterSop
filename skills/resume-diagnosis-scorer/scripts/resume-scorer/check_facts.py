@@ -93,7 +93,7 @@ def main() -> int:
                     c_ids = [x["id"] for x in got["lines"]]
                     if b_ids != c_ids:
                         bad.append(f"{name}：行号序列变了（{len(b_ids)} → {len(c_ids)}）")
-                    for b, c in zip(rec["lines"], got["lines"]):
+                    for b, c in zip(rec["lines"], got["lines"], strict=False):
                         if b != c:
                             diff = {k: (b[k], c[k]) for k in b if b[k] != c[k]}
                             bad.append(f"{name} {b['id']}：{diff}")

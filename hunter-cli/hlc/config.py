@@ -100,7 +100,6 @@ import threading as _threading
 def _state_lock(name: str):
     """双层锁（audit B-12 根治）：同进程多线程用 threading.Lock（flock 同进程不互斥），
     跨进程用 flock（独立锁文件，替换数据文件时锁不失效）。Windows 无 fcntl → 只剩进程内锁。"""
-    import fcntl
     key = str(state_path(name))
     if key not in _STATE_LOCKS:
         lock_path = Path(str(state_path(name)) + ".lock")

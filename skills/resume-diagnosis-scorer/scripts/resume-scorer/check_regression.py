@@ -246,7 +246,7 @@ def main() -> int:
             print(f"❌ 无快照（{snap_file}）。先跑：python3 check_regression.py --record")
             return 2
         old = json.loads(snap_file.read_text(encoding="utf-8"))
-        for name in old.values():
+        for _name in old.values():
             pass
         print(f"== 重放对比快照（{mode}，快照 {len(old)} 份）")
         new = _collect(args.offline)
