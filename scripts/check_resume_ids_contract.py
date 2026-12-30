@@ -20,6 +20,7 @@ hlc_resume_ids.py gen 曾输出带引号行（"rid|seq|desc"），而旧 resume_
   python3 scripts/check_resume_ids_contract.py <file>...  # 校验指定文件
 退出码：0 = 全部通过；1 = 有违反（打印每条违反 + 修复指令）。
 """
+import json
 import re
 import sys
 from glob import glob
@@ -29,7 +30,7 @@ REPO = Path(__file__).resolve().parent.parent
 RID_RE = re.compile(r"^[0-9A-Za-z]{20,}$")
 
 
-def check_file(path: Path) -> list[str]:
+def check_file(path: Path, draft_rids=None) -> list[str]:
     errors: list[str] = []
     seen_rids: dict[str, int] = {}
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -61,6 +62,14 @@ def check_file(path: Path) -> list[str]:
         if rid in seen_rids:
             errors.append(f"{path.name}:{n} rid 与第 {seen_rids[rid]} 行重复 → 删除重复行")
         seen_rids[rid] = n
+        # R3（2026-12-30 A24 案）：rid 值必须存在于全部搜索底稿 JSON——
+        # 22 位「格式合法」的抄坏 id 格式检查绿着穿过去，只有值核对能拦
+        if draft_rids is not None and rid not in draft_rids:
+            errors.append(
+                f'{path.name}:{n} rid「{rid[:8]}…」（{len(rid)} 位）在全部搜索底稿中不存在 → '
+                f"id 抄坏（A24 案同款：22 位 vs 底稿 23 位）。修复：用 "
+                f"python3 scripts/hlc_resume_ids.py gen <底稿.json> 重出清单，禁止手拼该行"
+            )
     return errors
 
 
@@ -74,11 +83,25 @@ def main() -> int:
         print("NO_FILES: 未找到 *细抓ids*.txt（无细抓任务时属正常）")
         return 0
     all_errors: list[str] = []
+    # R3 数据源：全部底稿 JSON 的 resume_id / encodeResId
+    draft_rids: set[str] = set()
+    for fp in glob(str(REPO / "candidates/_lists/**/*.json"), recursive=True):
+        try:
+            d = json.load(open(fp, encoding="utf-8"))
+        except Exception:
+            continue
+        cards = d.get("cards", []) if isinstance(d, dict) else (d if isinstance(d, list) else [])
+        for c in cards or []:
+            if isinstance(c, dict):
+                for k in ("resume_id", "encodeResId"):
+                    v = str(c.get(k) or "")
+                    if len(v) >= 20:
+                        draft_rids.add(v)
     for f in files:
         if not f.exists():
             all_errors.append(f"{f}: 文件不存在")
             continue
-        all_errors.extend(check_file(f))
+        all_errors.extend(check_file(f, draft_rids))
     for e in all_errors:
         print(e)
     print(f"CHECKED={len(files)} ERRORS={len(all_errors)}")
