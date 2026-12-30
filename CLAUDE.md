@@ -39,6 +39,7 @@ node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
 **日常只用两条流水线**：
 
 - **内部接缝同样「先查能力再动手」（2026-12-30 三环案 4 起堵点总结）**：给工具喂数据前先读它的解析器（ids/文件名/格式约定，脚本头注释里写着）；为工具产文件前先 `ls` 一个真实样例。速查文档是提示不是事实——**运行时才是事实**。工具静默跳过（converted 0 / 空回执 / 退出码 0 的零产出）一律当失败处理。
+- **提交墙（2026-12-30 用户要求，hooks 实现）**：`git commit` / `git push` / `push_sop.py` 提交前自动跑代码质量检测（py_compile 改动 .py + hunter-cli 全量单测 ~12s），红则 deny——`scripts/commit_quality_gate.py` + `.claude/settings.json`（本机 harness 配置，其他机器照脚本头注释配）。
 
 - **A 小改动（单会话）**：`/mattpocock-skills:grill-with-docs` → `/mattpocock-skills:implement` → `bash scripts/verify.sh`。
   `implement` **内部已经调了 tdd 和 code-review**，不用再单独敲；它最后会 commit。
