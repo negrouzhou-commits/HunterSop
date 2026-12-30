@@ -110,6 +110,34 @@ def log(wid: int, msg: str) -> None:
     print(f"[w{wid}] {ts} {msg}", flush=True)
 
 
+def raw_filename(out_date: str, prefix: str, seq: str) -> str:
+    """raw 落盘命名契约：<日期>_<前缀>_A<纯数字序号>.json（对端：convert_raw_to_txt.SEQ_RE）。
+
+    2026-12-30 抽出为函数并由 test_seam_contracts 钉死——生产者与消费者的命名约定
+    谁改谁炸（当天 _AA01 静默跳过事故的防复发）。"""
+    return f"{out_date}_{prefix}_A{seq}.json"
+
+
+def parse_ids_lines(lines) -> tuple[list, "str | None"]:
+    """ids 文件解析：合法行 → [(rid, seq, 描述)]；序号非纯数字 → ([], 错误消息)。
+
+    2026-12-30 防复发：序号必须纯数字（文件名约定 _A<digits>），字母前缀（如 A01）
+    会穿透成 _AA01 让 convert_raw_to_txt 静默跳过——在源头 fail fast。"""
+    rows: list[tuple[str, str, str]] = []
+    for line in lines:
+        line = line.strip()
+        if not line or "|" not in line:
+            continue
+        parts = line.split("|")
+        if len(parts) >= 2 and parts[1].strip() and not parts[1].strip().isdigit():
+            return [], f"ids 序号必须是纯数字（如 01），收到 {parts[1]!r}（行：{line[:60]}…）"
+        if len(parts) >= 3:
+            rows.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
+        else:
+            rows.append((parts[0].strip(), parts[1].strip(), ""))
+    return rows, None
+
+
 def worker(wid: int, rows: list[tuple[str, str, str]], n_workers: int, api: bool,
            stop_file: Path, hlc: str) -> None:
     """单 worker：取模分片（i % N == wid % N），错峰启动，随机间隔。"""
@@ -121,7 +149,7 @@ def worker(wid: int, rows: list[tuple[str, str, str]], n_workers: int, api: bool
         if stop_file.exists():
             print(f"[w{wid}] STOP 文件出现，退出", flush=True)
             return
-        out = RAW / f"{args_date}_{prefix}_A{seq}.json"
+        out = RAW / raw_filename(args_date, prefix, seq)
         if valid_one(out, rid):
             continue
         if out.exists():
@@ -186,21 +214,10 @@ def main() -> int:
         print(f"ids 文件不存在: {ids_path}", file=sys.stderr)
         return 2
 
-    rows: list[tuple[str, str, str]] = []
-    for line in ids_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or "|" not in line:
-            continue
-        parts = line.split("|")
-        # 2026-12-30 防复发：序号必须是纯数字（文件名约定 _A<digits>），字母前缀会穿透到
-        # 文件名再炸（convert_raw_to_txt 静默跳过）。在源头 fail fast。
-        if len(parts) >= 2 and parts[1].strip() and not parts[1].strip().isdigit():
-            print(f"ids 序号必须是纯数字（如 01），收到 {parts[1]!r}（行：{line[:60]}…）", file=sys.stderr)
-            return 2
-        if len(parts) >= 3:
-            rows.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
-        else:
-            rows.append((parts[0].strip(), parts[1].strip(), ""))
+    rows, parse_err = parse_ids_lines(ids_path.read_text(encoding="utf-8").splitlines())
+    if parse_err:
+        print(parse_err, file=sys.stderr)
+        return 2
     if not rows:
         print("ids 文件为空（每行应为 rid|seq|描述）", file=sys.stderr)
         return 2
@@ -226,7 +243,7 @@ def main() -> int:
         t.join()
 
     # 汇总（与 bash 版同口径）
-    ok = sum(1 for rid, seq, _ in rows if valid_one(RAW / f"{args_date}_{prefix}_A{seq}.json", rid))
+    ok = sum(1 for rid, seq, _ in rows if valid_one(RAW / raw_filename(args_date, prefix, seq), rid))
     print(f"== 完成: valid {ok}/{len(rows)}"
           f"（STOP={'yes' if stop_file.exists() else 'no'}）；"
           f"不足的直接重跑本脚本断点续抓", flush=True)

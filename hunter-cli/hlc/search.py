@@ -961,6 +961,9 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
         "job_range": job_range,
         "match": match,
         "applied_filters": applied,
+        # 2026-12-30 契约：回执记录「请求的」筛选器，search_gate_check 与 applied 做 diff——
+        # 参数被接受但静默无效（如能力表写了、代码没实现）由机器当场抓住，不靠人眼。
+        "requested_filters": [f"{k}={v}" for k, v in filters.items()],
         "url": final_url,
         "page_title": title,
         "pages_fetched": pages_fetched,
