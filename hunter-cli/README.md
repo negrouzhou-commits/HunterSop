@@ -112,13 +112,19 @@ hlc search "嵌入式" --city "成都,重庆,绵阳" --edu 本科 --pages 2
 
 ## 风控说明
 
-hlc 有三层节奏控制（防平台风控）：
+hlc 有四层节奏控制（防平台风控；2026-12-30 v2 加预算档位层）：
 
 | 层 | 文件 | 管什么 | 阈值 |
 |:--|:--|:--|:--|
 | 命令级 | `state/search_pace.json` 等 | 各自最小间隔 + 每日上限 | search: 15s/40次；resume: 最小间隔30s/150次；greet: 最小间隔120s/50次（间隔语义=距上次不足时随机补齐，非固定区间） |
-| 账号级 | `state/today_activity.json` | 所有候选人相关操作总数 | 150 次/天 |
+| **预算档位级（v2）** | `state/budget.json` | 爬坡档 20/30/40，超档三命令全部硬停；敏感期（risk.json 3 天内有事件）自动收紧为 min(档位, 25) | `hlc budget` 查/设档 |
+| 账号级 | `state/today_activity.json` | 所有候选人相关操作总数（**含 `manual`：人工/插件用量**，`hlc activity --manual N` 记账） | 150 次/天 |
 | 熔断级 | `state/risk.json` | 验证码/账号异常 → 全局停止 | 需 `hlc risk --clear` 人工确认 |
+
+**报数与记账（v2）**：
+- `hlc activity` — 执行前报数：「今日已用 N/当档 M」（hlc 操作与人工/插件分账）
+- `hlc activity --manual N` — 真人浏览 / Hunter Capture 插件抓取后记账 N 次；人工用量**计入**总量闸门，不记账=报数低估
+- 溢出量（>当档）走人工浏览 + Hunter Capture 插件通道，不硬闯闸门
 
 **铁律**：
 - 禁止 `--force` 跳过节奏——它只跳过本地提醒，不跳过平台看到的行为

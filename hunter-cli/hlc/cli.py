@@ -6,6 +6,7 @@ import re
 import sys
 
 from . import __version__, risk
+from . import activity
 from . import browser as browser_mod
 from . import daemon as daemon_mod
 from . import greet as greet_mod
@@ -100,6 +101,13 @@ def main(argv=None) -> int:
     p_risk.add_argument("--clear", action="store_true")
     p_risk.add_argument("--confirm-agent-flag", action="store_true",
                         help="账号级 Agent 标记的人工确认解除（需配合 --clear）")
+    p_budget = sub.add_parser("budget", help="查看/设置当日预算档位（爬坡 20/30/40，升档须窗内≥2批量日且零风控信号）", parents=[common])
+    p_budget.add_argument("tier", nargs="?", type=int, default=None, choices=[20, 30, 40],
+                          help="省略=只查看；给 20/30/40=设置当前档位")
+    p_budget.add_argument("--note", default="", help="升档备注（哪个案子的批量需求）")
+    p_act = sub.add_parser("activity", help="报数：今日已用 N/当档 M（#9 教训①执行前报数）", parents=[common])
+    p_act.add_argument("--manual", type=int, default=None, metavar="N",
+                       help="记账 N 次人工/插件用量（真人浏览+Hunter Capture 抓取），堵报数低估")
     p_daemon = sub.add_parser("daemon", help="常驻浏览器管理：start/stop/status/restart", parents=[common])
     p_daemon.add_argument("action", nargs="?", default="status",
                           choices=["start", "stop", "status", "restart"],
@@ -180,6 +188,23 @@ def main(argv=None) -> int:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)
             else:
                 print(json.dumps(risk.status(), ensure_ascii=False, indent=2))
+        elif args.cmd == "budget":
+            if args.tier is not None:
+                _emit(activity.set_budget(args.tier, note=args.note), args.json)
+            else:
+                _emit({"ok": True, "tier": activity.budget(),
+                       "effective_cap": activity.effective_cap(),
+                       "summary": activity.summary()}, args.json)
+        elif args.cmd == "activity":
+            if args.manual is not None:
+                if args.manual < 0:
+                    _emit({"ok": False, "error": "--manual 不能为负"}, args.json)
+                    return 1
+                activity.bump("manual", args.manual)
+                _emit({"ok": True, "message": f"已记账人工/插件用量 +{args.manual}",
+                       "summary": activity.summary()}, args.json)
+            else:
+                _emit({"ok": True, "report": activity.report(), "summary": activity.summary()}, args.json)
         elif args.cmd == "daemon":
             if args.action == "start":
                 _emit(daemon_mod.start(), args.json)

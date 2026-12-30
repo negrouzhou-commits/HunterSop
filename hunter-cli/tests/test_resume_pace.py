@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hlc import activity, config, greet, resume, risk
+from hlc import activity, config, greet, resume, risk, search
 
 
 class _PaceCase(unittest.TestCase):
@@ -126,6 +126,73 @@ class ActivityTest(_PaceCase):
             "greet": 100, "search_pages": 100,
         })
         self.assertEqual(activity.total(), 0)
+
+
+class BudgetGateTest(_PaceCase):
+    """v2 预算档位闸门（D-20261230-01）：20/30/40 进机器层 + manual 记账 + 敏感期叠加。"""
+
+    def test_budget_default_is_lowest_tier(self):
+        self.assertEqual(activity.budget(), 20)
+
+    def test_set_budget_validates_tier(self):
+        with self.assertRaises(ValueError):
+            activity.set_budget(50)
+        activity.set_budget(30, note="test")
+        self.assertEqual(activity.budget(), 30)
+
+    def test_manual_counts_toward_total(self):
+        # 会计黑洞堵漏：manual 必须计入 total()
+        activity.bump("manual", 5)
+        self.assertEqual(activity.total(), 5)
+        activity.bump("search")
+        self.assertEqual(activity.total(), 6)
+
+    def test_budget_gate_blocks_resume(self):
+        activity.set_budget(20)
+        activity.bump("resume", 20)
+        with self.assertRaises(risk.RiskBlocked):
+            resume._pace_before_resume(self.cfg, force=False)
+
+    def test_budget_gate_blocks_search(self):
+        activity.set_budget(20)
+        activity.bump("search", 19)
+        activity.bump("search_pages", 1)
+        with self.assertRaises(risk.RiskBlocked):
+            search._pace_before_search(self.cfg, force=False)
+
+    def test_budget_gate_allows_below_tier(self):
+        activity.set_budget(20)
+        activity.bump("resume", 19)
+        resume._pace_before_resume(self.cfg, force=False)  # 不抛
+
+    def test_sensitive_period_caps_below_tier(self):
+        # 敏感期（risk.json 3 天内有事件）→ min(档位, 25)
+        activity.set_budget(40)
+        config.write_state_json(risk.RISK_FILE, {
+            "blocked": False,
+            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3600)) + "+0800",
+        })
+        cap, basis = activity.effective_cap()
+        self.assertEqual(cap, 25)
+        self.assertIn("敏感期", basis)
+
+    def test_sensitive_period_expired_returns_tier(self):
+        # 敏感期 3 天已过 → 回档位
+        activity.set_budget(40)
+        config.write_state_json(risk.RISK_FILE, {
+            "blocked": False,
+            "stopped_at": "2026-12-01T12:00:00+0800",
+        })
+        cap, basis = activity.effective_cap()
+        self.assertEqual(cap, 40)
+        self.assertIn("常态", basis)
+
+    def test_report_contains_manual_and_cap(self):
+        activity.bump("manual", 4)
+        activity.bump("resume", 2)
+        text = activity.report()
+        self.assertIn("人工/插件 4", text)
+        self.assertIn("/20", text)
 
 
 if __name__ == "__main__":

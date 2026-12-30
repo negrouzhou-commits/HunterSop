@@ -87,6 +87,16 @@ def _pace_before_greet(cfg: dict, force: bool) -> None:
     st = _pace_state(today)
     now = time.time()
 
+    # 0a) 当档预算闸门（2026-12-30 v2，D-20261230-01：爬坡档 20/30/40 进机器层）
+    budget_cap, cap_basis = activity.effective_cap()
+    act_total = activity.total()
+    if act_total >= budget_cap:
+        hint = (f"今日账号总量已达 {act_total} 次（当档上限 {budget_cap}，{cap_basis}），hlc 停止。"
+                f"溢出量走人工浏览+Hunter Capture 插件通道（用 `hlc activity --manual N` 记账）。")
+        if not force:
+            raise risk.RiskBlocked(hint)
+        print(f"⚠️ --force 越过当档预算：{hint} 风险自负", file=sys.stderr)
+
     # 0) 账号总量闸门
     activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 150))
     act_total = activity.total()
