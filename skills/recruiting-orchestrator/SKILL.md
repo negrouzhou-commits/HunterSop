@@ -123,6 +123,9 @@ python3 scripts/convert_raw_to_txt.py "candidates/_raw/<日期>_hlc细抓_<前�
 python3 scripts/profile_runner_parallel.py --workers 4 --model claude-opus-5-5
 #   ↑ 默认 --env server/.env（真配置）。--env /nonexistent 只在会话已 export 正确网关时可用——
 #     2026-12-30 三环案教训：盲目照抄 /nonexistent 导致 14/14 全败（nginx HTML 错误页）
+#   ⚠️ 会话若已 export ANTHROPIC_*（_load_env 不覆盖已存在变量），会压住 server/.env——
+#     用 env -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY 前缀跑；
+#     批量前先 curl 一发最小请求验网关（402=欠费，504/html=网关不对）
 
 # ④ 生成 match 派工清单 + sub-agent prompt（自动打印，复制即用）
 python3 scripts/build_match_manifest.py --glob 'candidates/<日期>_*.md' --prefix <前缀> --batches <n>
