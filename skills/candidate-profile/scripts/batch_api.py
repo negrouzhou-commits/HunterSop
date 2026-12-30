@@ -326,11 +326,15 @@ def main():
     ap.add_argument("--out", default="candidates", help="输出目录（默认 candidates/）")
     ap.add_argument("--model", default=MODEL, help=f"模型（默认 {MODEL}）")
     ap.add_argument("--rid", default=None, help="猎聘 res_id_encode，写入 frontmatter（供断点续跑判定）")
+    ap.add_argument("--timeout", type=int, default=120,
+                    help="单请求客户端超时秒（默认 120；思考型模型/长简历建议 400+。"
+                         "2026-12-30 三环案 A11 修：profile_runner 的 --timeout 此前未透传到这里，"
+                         "写死 120 导致长简历必死「Request timed out after 120s」）")
     args = ap.parse_args()
 
     MODEL = args.model
 
-    client = anthropic.Anthropic(timeout=120, max_retries=1)  # 2026-12-25: 默认 600s×3 重试会挂死 30 分钟（车泰斗私域案实测）
+    client = anthropic.Anthropic(timeout=args.timeout, max_retries=1)  # 2026-12-25: 默认 600s×3 重试会挂死 30 分钟（车泰斗私域案实测）
     files = list(iter_files(args.target))
     if not files:
         print("没有找到可处理的文件（支持 .pdf/.docx/.md/.txt）", file=sys.stderr)

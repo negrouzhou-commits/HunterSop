@@ -30,7 +30,15 @@ def is_commit_command(toks) -> bool:
     for i, t in enumerate(toks[:-1]):
         if t == "git" and toks[i + 1] in ("commit", "push"):
             return True
-    return any(str(t).endswith("push_sop.py") for t in toks)
+    # push_sop.py 只有被「执行」（前一个 token 是解释器）才算提交动作；
+    # 作为 grep/cat/编辑器的参数出现不算（2026-12-30 实测误报：grep 它的源码被拦）。
+    py_starters = {"python", "python3", "py", "uv", "uvx"}
+    for i, t in enumerate(toks):
+        if str(t).endswith("push_sop.py") and i > 0:
+            prev = str(toks[i - 1])
+            if prev in py_starters or prev.endswith(("python", "python3", "python.exe")):
+                return True
+    return False
 
 
 def changed_py_files():

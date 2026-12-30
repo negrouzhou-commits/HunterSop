@@ -21,7 +21,6 @@ import glob
 import os
 import re
 import subprocess
-import sys
 import threading
 import time
 
@@ -91,6 +90,9 @@ def process_one(tf: str, idx: int, total: int, model: str, timeout: int) -> tupl
         t0 = time.time()
         try:
             cmd = [PY, BATCH, tf, '--out', 'candidates', '--model', model]
+            # 2026-12-30 三环案 A11 修：客户端超时透传（此前写死 120s，长简历必死）。
+            # 客户端拿 90% 预算，留 10% 给后置加工，避免 runner 计时器先杀掉进程。
+            cmd += ['--timeout', str(max(120, int(timeout * 0.9)))]
             if rid:
                 cmd += ['--rid', rid]
             r = subprocess.run(cmd, timeout=timeout, capture_output=True, text=True)
