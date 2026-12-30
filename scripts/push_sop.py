@@ -19,8 +19,8 @@
 铁律：
   - 白名单硬编码于 SOP_PATHS——**案件数据（candidates/案件/TaskNotes/岗位 等）
     永不出现在名单里**，新增路径先过「是不是流程资产」这一问；
-  - Hunter 仓库内的 `sop` remote 只作为 URL 来源（git remote get-url sop），
-    禁止直接 `git push sop`（sha256，必报 hash 错）。
+  - Hunter 与 HunterSop 两仓彻底解耦（2026-12-30）：Hunter 内**没有** sop
+    remote，`git push sop` 无从谈起；sop 推送只走本脚本。
 """
 from __future__ import annotations
 
@@ -71,12 +71,20 @@ def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> str:
     return (r.stdout or "").strip()
 
 
+SOP_GIT_URL = "git@github.com:negrouzhou-commits/HunterSop.git"
+
+
 def sop_url() -> str:
-    """从 Hunter 仓的 sop remote 读 URL（该 remote 仅作配置来源，不用于 push）。"""
-    url = run(["git", "remote", "get-url", "sop"], cwd=HUNTER)
-    if "HunterSop" not in url:
-        raise RuntimeError(f"sop remote URL 异常：{url}")
-    return url
+    """URL 来源：独立 clone 自身的 origin（权威）；clone 不存在时用常量/环境变量
+    兜底——Hunter 仓库已不持有 sop remote（2026-12-30 起两仓彻底解耦）。"""
+    if (SOP_DIR / ".git").exists():
+        try:
+            url = run(["git", "remote", "get-url", "origin"], cwd=SOP_DIR, check=False)
+            if "HunterSop" in url:
+                return url
+        except RuntimeError:
+            pass
+    return os.environ.get("HUNTER_SOP_GIT_URL", SOP_GIT_URL)
 
 
 def ensure_clone() -> None:
@@ -107,24 +115,27 @@ def iter_src(rel: str):
 
 
 def sync(dry: bool) -> list[str]:
-    """mirror 语义同步：白名单条目整体替换；源侧已删除的文件目标侧同步删除。"""
-    changed: list[str] = []
-    # 先删目标侧白名单条目对应的旧内容（目录级替换，防残留）
+    """mirror 语义同步：白名单条目整体替换；changed 只计内容真实差异。"""
+    # 第一遍：删除/拷贝之前先判定差异（保住对比基准，防计数虚高）
+    pairs = [(s, d) for rel in SOP_PATHS for s, d in iter_src(rel)]
+    changed = [
+        str(src.relative_to(HUNTER))
+        for src, dst in pairs
+        if not (dst.exists() and dst.read_bytes() == src.read_bytes())
+    ]
+    if dry:
+        return changed
+    # 第二遍：目录级替换（防残留）+ 全量拷回
     for rel in SOP_PATHS:
         dst = SOP_DIR / rel
-        if dst.exists() and not dry:
+        if dst.exists():
             if dst.is_dir():
                 shutil.rmtree(dst)
             else:
                 dst.unlink()
-    for src, dst in (f for rel in SOP_PATHS for f in iter_src(rel)):
-        rel_show = str(src.relative_to(HUNTER))
-        same = dst.exists() and dst.read_bytes() == src.read_bytes()
-        if not same:
-            changed.append(rel_show)
-            if not dry:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
+    for src, dst in pairs:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
     return changed
 
 

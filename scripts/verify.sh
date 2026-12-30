@@ -158,6 +158,11 @@ if should_run wiring; then
       fi
     done
   fi
+  # d) sop 分发仓健康（2026-12-30：sop 改独立 clone 推送后，Hunter 内 sop remote
+  #    仅作 URL 来源；此处检查独立 clone 存在、sha256、工作区干净）
+  if ! "$PY" scripts/push_sop.py --check >/dev/null 2>&1; then
+    WIRE_ERR="${WIRE_ERR}\n          sop 分发仓异常 —— 跑 python3 scripts/push_sop.py --check 看详情"
+  fi
   if [ -z "$WIRE_ERR" ]; then
     record "跨 harness skill 接线" 0 "Claude Code 软链 ✓ / DSH vendor+preset ✓"
   else

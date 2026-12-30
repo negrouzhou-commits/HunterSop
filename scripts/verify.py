@@ -140,6 +140,11 @@ def gate_wiring() -> None:
         for d in ("matt-skills", "pstack-skills"):
             if f"vendor-skills/{d}" not in text:
                 problems.append(f"profile preset 覆盖里没有 {d} —— 跑 node scripts/sync_dsh_preset.mjs")
+    # d) sop 分发仓健康（2026-12-30：sop 独立 clone 推送；Hunter 内 sop remote 仅 URL 来源）
+    r = subprocess.run([PY, str(REPO_ROOT / "scripts" / "push_sop.py"), "--check"],
+                       capture_output=True, text=True, cwd=str(REPO_ROOT))
+    if r.returncode != 0:
+        problems.append("sop 分发仓异常 —— 跑 python3 scripts/push_sop.py --check 看详情")
     if problems:
         record("跨 harness skill 接线", False, "接线断了")
         for p in problems:
