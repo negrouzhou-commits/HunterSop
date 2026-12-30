@@ -98,6 +98,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("gen", help="从底稿 JSON 生成细抓脚本 ID 行")
     g.add_argument("json", nargs="+")
+    g.add_argument("--start", type=int, default=1,
+                   help="起始序号（默认 1；跨底稿接续编号用 --start 12 即 A12 起）")
     c = sub.add_parser("check", help="校验细抓脚本里的 ID 与底稿一致")
     c.add_argument("script", help="细抓 .sh 脚本路径")
     c.add_argument("json", nargs="+")
@@ -108,7 +110,7 @@ def main() -> None:
         print(f"# {len(res)} 个唯一 res_id（来自底稿机器直拷，无手抄）")
         # 2026-12-29 修复：输出裸行（rid|seq|name|comp）——旧 .sh 细抓脚本（已删）的
         # `read -r rid` 不剥引号，带引号会把 " 拼进 res_id_encode= URL，平台报「简历编号异常」。
-        for i, (rid, info) in enumerate(sorted(res.items()), 1):
+        for i, (rid, info) in enumerate(sorted(res.items()), args.start):
             print(f'{rid}|{i:02d}|{sanitize(info["name"])}|{sanitize(info["comp"])}')
         return
 
