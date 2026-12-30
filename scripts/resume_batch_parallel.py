@@ -192,6 +192,11 @@ def main() -> int:
         if not line or "|" not in line:
             continue
         parts = line.split("|")
+        # 2026-12-30 防复发：序号必须是纯数字（文件名约定 _A<digits>），字母前缀会穿透到
+        # 文件名再炸（convert_raw_to_txt 静默跳过）。在源头 fail fast。
+        if len(parts) >= 2 and parts[1].strip() and not parts[1].strip().isdigit():
+            print(f"ids 序号必须是纯数字（如 01），收到 {parts[1]!r}（行：{line[:60]}…）", file=sys.stderr)
+            return 2
         if len(parts) >= 3:
             rows.append((parts[0].strip(), parts[1].strip(), parts[2].strip()))
         else:
