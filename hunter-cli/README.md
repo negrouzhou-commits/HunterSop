@@ -153,6 +153,8 @@ cd hunter-cli
 hlc --version
 ```
 
+> **连 daemon 浏览器的自写脚本**（CDP 检查/调试/批量操作）一律用 `hunter-cli/.venv/bin/python` 运行，且导入 `patchright`（不是 `playwright`）——venv 里装的是隐身分叉 patchright，系统 python 没有这套依赖（2026-12-30 教训）。
+
 ## 许可证
 
 私有项目，仅供内部使用。

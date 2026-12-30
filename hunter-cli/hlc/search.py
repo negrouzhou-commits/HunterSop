@@ -142,22 +142,100 @@ def _split_multi(value) -> list[str]:
     return [p.strip() for p in re.split(r"[,，、]", str(value)) if p.strip()]
 
 
+# ── 输入框型筛选器（2026-12-30 实现）──────────────────────────────────────
+# 坑 1：猎聘两字标签用 U+2003 EM SPACE + U+00A0 撑开对齐（DOM 文本是「年　　龄：」），
+#       has_text="年龄" 永远匹配不上 → 标签定位必须容忍字符间空白（_label_regex）。
+# 坑 2：年龄/期望年薪/目前年薪不是可点击 tag，是行内 shadow-box 的双数字输入框
+#       （稳定 id：ageLow/ageHigh 等，无 disabled，直接填）+「确 定」按钮。
+# 毕业院校/专业名称是 AntD auto-complete（需选联想项），暂不支持，走粗筛人工核。
+INPUT_FILTER_BOXES = {
+    "年龄": ("#ageLow", "#ageHigh"),
+    "期望年薪": ("#wantSalaryLow", "#wantSalaryHigh"),
+    "目前年薪": ("#nowSalaryLow", "#nowSalaryHigh"),
+}
+
+
+def _label_regex(label: str):
+    """标签匹配模式：字符间容忍空白/EM SPACE/NBSP（猎聘两字标签撑开对齐）。"""
+    parts = [re.escape(ch) for ch in str(label)]
+    return re.compile(r"[\s\u2003\u00a0]*".join(parts))
+
+
+def _parse_input_value(value):
+    """输入框型值解析：'23-33'→('range',23,33)；'35'→('min',35)；其余→('text',原文)。"""
+    s = str(value).strip()
+    m = re.fullmatch(r"(\d+)\s*[-~－—至]\s*(\d+)", s)
+    if m:
+        return ("range", int(m.group(1)), int(m.group(2)))
+    if s.isdigit():
+        return ("min", int(s))
+    return ("text", s)
+
+
+def _fill_plan(parsed) -> list:
+    """填充计划 [(框序号, 值), ...]：0=低值框，1=高值框。"""
+    kind = parsed[0]
+    if kind == "range":
+        return [(0, str(parsed[1])), (1, str(parsed[2]))]
+    if kind == "min":
+        return [(0, str(parsed[1]))]
+    return [(0, parsed[1])]
+
+
+def _apply_input_filter(row, label: str, value) -> bool:
+    """输入框型筛选（年龄/期望年薪/目前年薪）：填低/高值框 → 点行内「确 定」。
+
+    row 是该筛选行的 locator（含 shadow-box 与提交按钮）。成功返回 True。
+    """
+    boxes = INPUT_FILTER_BOXES.get(str(label))
+    if not boxes:
+        return False
+    parsed = _parse_input_value(value)
+    if parsed[0] == "text":
+        print(f"筛选器 {label} 需要数字区间（如 23-33），收到 {value!r}，跳过", file=sys.stderr)
+        return False
+    for idx, val in _fill_plan(parsed):
+        box = row.locator(boxes[idx])
+        box.click(timeout=3000)
+        box.fill(str(val))
+        time.sleep(0.3)
+    submit = row.locator(".shadow-box-submit-btn").first
+    submit.click(timeout=3000)
+    return True
+
+
 def apply_filters(page, cfg: dict, filters: dict) -> list:
     """点击筛选器（搜索结果页 .filter-box 内的行式选项）。返回成功应用的筛选。
 
     值支持多选（逗号/顿号分隔，或列表）：同一行内依次点多个选项，
     平台多选筛选器（如 目前城市）会累积——一次搜索覆盖多城，量控只记 1 次。
+    输入框型（年龄/期望年薪/目前年薪）走 _apply_input_filter：填双框+确定。
     """
     applied = []
+    # 面板就绪等待（2026-12-30 补）：页面慢时整个 filter-box 未渲染，
+    # 逐行 3s 超时全挂（keep-open 复跑时教育经历也失败的根因）。
+    try:
+        page.wait_for_selector(".search-item-title", timeout=8000)
+    except Exception:  # noqa: BLE001, S110
+        pass  # 面板始终没出现时，逐行超时并打印，与旧行为一致
     for label, value in filters.items():
         values = _split_multi(value)
         if not values:
             continue
         try:
-            title = page.locator(".search-item-title", has_text=label).first
+            # 2026-12-30 修复：两字标签被 U+2003/U+00A0 撑开（「年　　龄」），
+            # 原 has_text=label 子串匹配永 miss → 改正则容忍字符间空白。
+            title = page.locator(".search-item-title").filter(has_text=_label_regex(label)).first
             title.scroll_into_view_if_needed(timeout=3000)
             # 选项在标题所在行内
             row = title.locator("xpath=ancestor::*[self::div or self::li][contains(@class, 'item') or contains(@class, 'filter')][1]")
+            # 输入框型分支：年龄/期望年薪/目前年薪（填双框→确定），不走 tag 点击
+            if str(label) in INPUT_FILTER_BOXES:
+                title.hover(timeout=2000)
+                if _apply_input_filter(row, label, value):
+                    human_pause(cfg, 0.8)
+                    applied.append(f"{label}={value}")
+                    continue
             clicked = []
             for value in values:
                 # 两类控件：AntD 下拉（如 统招/非统招）点开再选项；文本行直接点
