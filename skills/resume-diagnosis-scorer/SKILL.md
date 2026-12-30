@@ -71,7 +71,7 @@ RESUME_LLM_VOTES=3                     # 判定轮数；1 最快但分档边界�
 
 ### 5. 维护校验
 
-在 `scripts/resume-scorer/` 下：`python3 check_all.py`（全量，含下列全部）、`python3 check_contract.py`（分值契约）、`python3 check_spec_doc.py`（规格↔代码）、`python3 check_regression.py`（12 份语料回归：默认重放对比快照（LLM 缓存，秒级）；`--record` 重录；`--against <git-ref>` 新旧对比；`--offline` 离线。硬门槛 = 分档/封顶/判定模式/岗位匹配已测/单项漂移 > 满分 40%，容差 = 总分 ±2）、`python3 check_workbench.py`（改写工作台验收：回执解析/映射/渲染/数字闸门/CLI 退出码，不调 LLM）。改分数或解析后必须跑并处理 FAIL，改呈现层跑它确认零漂移。后者需要一份简历样本，从 `RESUME_CORPUS_DIR`（默认 `~/persona/jobhunter/素材/简历数据集/`，递归查找）读取 pdf/docx。简历含真实个人信息，语料目录不得放进本仓库。
+在 `scripts/resume-scorer/` 下：`python3 check_all.py`（全量，含下列全部）、`python3 check_contract.py`（分值契约）、`python3 check_spec_doc.py`（规格↔代码）、`python3 check_regression.py`（12 份语料回归：默认重放对比快照（LLM 缓存，秒级）；`--record` 重录；`--against <git-ref>` 新旧对比；`--offline` 离线。硬门槛 = 分档/封顶/判定模式/岗位匹配已测/单项漂移 > 满分 40%，容差 = 总分 ±2。语料根 `RESUME_CORPUS_DIR`（默认 `~/persona/jobhunter/素材/简历数据集/`），可用 0 份时直接退出码 2 拒绝空转）、`python3 check_workbench.py`（改写工作台验收：回执解析/映射/渲染/数字闸门/CLI 退出码，不调 LLM）。改分数或解析后必须跑并处理 FAIL，改呈现层跑它确认零漂移。后者需要一份简历样本，从 `RESUME_CORPUS_DIR`（默认 `~/persona/jobhunter/素材/简历数据集/`，递归查找）读取 pdf/docx。简历含真实个人信息，语料目录不得放进本仓库。
 
 ## 交付规范（闲鱼商品口径）
 

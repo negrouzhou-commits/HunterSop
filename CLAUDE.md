@@ -54,13 +54,14 @@ node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
 ## 验收门禁（所有流水线的收尾，唯一真相源）
 
 ```bash
-bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项
+bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项（macOS/Linux）
 bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wiring）
+python3 scripts/verify.py           # 跨平台版（Windows 原生用这个；参数同上）
 ```
 
 - 门禁 1 `hunter-cli` 单元测试：`cd hunter-cli && ./.venv/bin/python -m unittest discover -s tests`
   （**注意：`.venv` 里没有 pytest，`pytest tests/` 会报 `No module named pytest`**）
-- 门禁 2 skill 一致性 lint：`python3 scripts/skill_lint.py`（frontmatter / 死引用 / 跨文件契约 / 用户级一致性）
+- 门禁 2 skill 一致性 lint：`python3 scripts/skill_lint.py`（frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径）
 - 门禁 3 搜索回执闸门：`python3 scripts/search_gate_check.py candidates/_lists/<日期>_*hlc搜索*.json`
   （默认只校验当天回执；`VERIFY_DATE=YYYY-MM-DD` 可指定别的日期）
 - 门禁 4 跨 harness skill 接线：`.claude/skills` 软链 + `~/.dsh/vendor-skills` + profile preset 覆盖
@@ -109,8 +110,9 @@ bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wir
 - **agent_flag 解除后至少冷却半天**再恢复自动化，恢复第一天搜索轮次减半（一次 1–2 轮，中间插人工浏览打断机器模式）；
 - **搜索姿势三参数（用户 2026-12-27 拍板）**：① 公司数 ≤3 家/轮（6 家拆 2 轮）；② 职位词 ≤2 个/轮；③ 翻页 ≤1 页（30 卡够粗筛）。**轮次间隔不改**；
 - **大厂定向拆单公司搜**（`--company 字节跳动` 一家一家），避免「5 家大厂 + 多职能词 + 翻页」组合指纹；
-- **细抓本身安全**（30–90s 随机间隔），但与搜索共享账号总量，风控敏感期两者都停；
+- **细抓本身安全**（最小间隔 30s + 随机补齐；不是固定 30–90s 区间），但与搜索共享账号总量，风控敏感期两者都停；
 - 本地 `max_daily_activity=300` 太松，平台阈值可能 ~50–80 次/天，建议下调至 ~150。
+- **风控事件台账（2026-12-29 起，强制）**：凡遇验证码 / agent_flag / 账号异常 / 熔断 / 0 卡疑故障，**当次**在 `案件/风控事件台账.md` 追加一行（8 列全填：日期/场景/事件/触发前行为/平台表现/处置/教训）；同类事件第 2 次出现必须升级为规则（写进本节或代码门禁）。处置纪律速记：验证码→当日停+`risk --clear` 续跑（禁 restart daemon，丢 cookie）；agent_flag→全线停自动化（含 Safari 脚本），人工网页端+插件替代，解除仅「官网正常使用≥1天 + `--confirm-agent-flag`」；0 卡无风控特征→默认疑故障（先 `hlc risk`+`daemon status` 核验再下业务结论）。
 
 ## 命名空间（防撞名）
 

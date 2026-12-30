@@ -106,8 +106,10 @@ def main() -> None:
     if args.cmd == "gen":
         res = load_resumes(args.json)
         print(f"# {len(res)} 个唯一 res_id（来自底稿机器直拷，无手抄）")
+        # 2026-12-29 修复：输出裸行（rid|seq|name|comp）——旧 .sh 细抓脚本（已删）的
+        # `read -r rid` 不剥引号，带引号会把 " 拼进 res_id_encode= URL，平台报「简历编号异常」。
         for i, (rid, info) in enumerate(sorted(res.items()), 1):
-            print(f'  "{rid}|{i:02d}|{sanitize(info["name"])}|{sanitize(info["comp"])}"  # {info["src"]}')
+            print(f'{rid}|{i:02d}|{sanitize(info["name"])}|{sanitize(info["comp"])}')
         return
 
     sp = Path(args.script)
@@ -115,8 +117,11 @@ def main() -> None:
         print(f"细抓脚本不存在：{sp}", file=sys.stderr)
         sys.exit(1)
     src = sp.read_text(encoding="utf-8")
+    # 2026-12-29：gen 改输出裸行 → check 兼容裸行/带引号/URL 三种形态
     script_ids = sorted(set(
-        re.findall(r'"([0-9A-Za-z]{20,})', src) + re.findall(r"res_id_encode=([0-9A-Za-z]{20,})", src)
+        re.findall(r'"([0-9A-Za-z]{20,})', src)
+        + re.findall(r'(?<!["A-Za-z0-9])([0-9A-Za-z]{20,})\|', src)
+        + re.findall(r"res_id_encode=([0-9A-Za-z]{20,})", src)
     ))
     base = load_resumes(args.json)
     base_ids = set(base)

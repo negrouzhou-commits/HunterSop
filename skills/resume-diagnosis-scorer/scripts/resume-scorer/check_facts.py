@@ -65,6 +65,12 @@ def main() -> int:
     ap.add_argument("--record", action="store_true")
     a = ap.parse_args()
     cur = collect()
+    if a.record and not cur:
+        # 与 check_regression 同一口径：0 份语料录出「空快照」会让后续对比假绿。
+        from check_regression import CORPUS_ROOT
+        print(f"❌ 语料 0/{len(CORPUS)} 可用（{CORPUS_ROOT}），拒绝录空快照。")
+        print("   先设 RESUME_CORPUS_DIR 指向语料根目录。")
+        return 2
     if a.record:
         OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text(json.dumps(cur, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")

@@ -15,11 +15,16 @@
 
 快照存 ~/.cache/resume-scorer/regression/（含简历原文，不进仓库）。
 语料 = 基线说明.md 的 12 份 = 12 人；文件不在本机时跳过并提示。
+
+语料根目录（2026-12-29 改）：RESUME_CORPUS_DIR 环境变量（默认 ~/persona/jobhunter/素材/简历数据集），
+12 份语料按文件名在该目录下递归查找——不再硬编码任何人的家目录（原先写死了原作者机器的
+绝对路径，换机后 12 份全跳过、回归空转且不报错）。一份都找不到时直接退出码 2，不许静默空转。
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,22 +34,55 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).parent
 SNAP_DIR = Path.home() / ".cache" / "resume-scorer" / "regression"
 
-CORPUS = [
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/法务部经理简历.docx"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/餐厅经理简历.docx"),
-    # 本人简历：文件名含真名，按「* · 产品总监简历.pdf」匹配，仓库里不写真名
-    next(Path("/Users/mxsk/persona/resume_tool/resume").glob("* · 产品总监简历.pdf"),
-         Path("/Users/mxsk/persona/resume_tool/resume/本人简历.pdf")),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/邵林 -简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/余婷-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/苏辉-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/邹旺泉-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/37岁-13年经验-财税专家-猎聘简历.docx"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/市场中心人员简历（531）/柯志霖-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/市场中心人员简历（531）/市场二部/黄勇-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/市场中心人员简历（531）/市场二部/戴谋海-简历.pdf"),
-    Path("/Users/mxsk/persona/jobhunter/素材/简历数据集/市场中心人员简历（531）/市场三部/傅锐翔-简历.pdf"),
+# 语料根：环境变量覆盖 > 默认（<home>/persona/...）。文件名相对此根递归查找。
+CORPUS_ROOT = Path(os.environ.get(
+    "RESUME_CORPUS_DIR",
+    Path.home() / "persona" / "jobhunter" / "素材" / "简历数据集")).expanduser()
+
+# 本人简历：文件名含真名，按「* · 产品总监简历.pdf」匹配，仓库里不写真名。
+# 不在语料根下，而在 persona 树里的 resume_tool/resume/。默认布局是
+#   <persona>/jobhunter/素材/简历数据集  →  <persona>/resume_tool/resume
+# 所以从语料根回退三级找 resume_tool；布局不同时用 RESUME_SELF_RESUME_DIR 覆盖。
+_SELF_RESUME_BASE = Path(os.environ.get(
+    "RESUME_SELF_RESUME_DIR",
+    CORPUS_ROOT.parent.parent.parent / "resume_tool" / "resume")).expanduser()
+_SELF_GLOB = "* · 产品总监简历.pdf"
+
+
+def _find_corpus() -> list[Path]:
+    """按文件名在 CORPUS_ROOT 下递归定位 12 份语料。找不到的留 Path 但不存在，_collect 统一处理。"""
+    if not CORPUS_ROOT.exists():
+        # 根目录都不在：12 份全记为「根下的假想路径」，让 _collect 走 0/12 硬失败，
+        # 报错里给出 CORPUS_ROOT 与 RESUME_CORPUS_DIR 提示。
+        return [CORPUS_ROOT / nm for nm in _NAMES]
+
+    found: list[Path] = []
+    for nm in _NAMES:
+        if nm == "*":
+            hits = sorted(_SELF_RESUME_BASE.glob(_SELF_GLOB))
+            found.append(hits[0] if hits else _SELF_RESUME_BASE / "本人简历.pdf")
+            continue
+        hits = sorted(CORPUS_ROOT.rglob(Path(nm).name))   # 子路径语料按文件名全局找，不强制层级
+        found.append(hits[0] if hits else CORPUS_ROOT / nm)
+    return found
+
+
+_NAMES = [
+    "法务部经理简历.docx",
+    "餐厅经理简历.docx",
+    "*",                      # 本人简历（通配）
+    "邵林 -简历.pdf",
+    "余婷-简历.pdf",
+    "苏辉-简历.pdf",
+    "邹旺泉-简历.pdf",
+    "37岁-13年经验-财税专家-猎聘简历.docx",
+    "市场中心人员简历（531）/柯志霖-简历.pdf",
+    "市场中心人员简历（531）/市场二部/黄勇-简历.pdf",
+    "市场中心人员简历（531）/市场二部/戴谋海-简历.pdf",
+    "市场中心人员简历（531）/市场三部/傅锐翔-简历.pdf",
 ]
+
+CORPUS: list[Path] = _find_corpus()
 
 TOTAL_TOL = 2          # 总分容差
 ITEM_FRAC = 0.40       # 单项漂移超过满分 40% 视为硬门槛（防单项塌穿但总分被容差盖住）
@@ -99,12 +137,19 @@ def _run_one(resume: Path, out_md: Path, offline: bool) -> str:
 def _collect(offline: bool, workdir: Path | None = None) -> dict:
     """跑全部语料，返回 {名字: {md, 字段}}。workdir 用于 --against 的旧版 runner。"""
     import os
+    avail = [f for f in CORPUS if f.exists()]
+    if not avail:
+        print(f"❌ 语料 0/{len(CORPUS)} 可用：{CORPUS_ROOT} 下一份都找不到。")
+        print("   回归无保护时继续跑是空转，已拒绝。先设 RESUME_CORPUS_DIR 指向语料根目录。")
+        raise SystemExit(2)
+    missing = [f.name for f in CORPUS if not f.exists()]
+    if missing:
+        print(f"  ⚠️ {len(missing)}/{len(CORPUS)} 份本机缺失（跳过）：{', '.join(missing)}")
     data = {}
     with tempfile.TemporaryDirectory() as td:
         out_dir = Path(td)
         for f in CORPUS:
             if not f.exists():
-                print(f"  ⚠️ 跳过（本机无此文件）：{f.name}")
                 continue
             # 离线产物文件名带「_调试版」（2026-11-18 方案 A），这里同步，否则读不到输出
             out_md = out_dir / (f.stem[:20] + ("_调试版" if offline else "") + ".md")

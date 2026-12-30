@@ -14,7 +14,6 @@
 | 给一份 JD | ① 岗位分析 | `job-card-builder` | 岗位卡 + 搜索式 |
 | 抓候选人简历 | ② 寻访 | Hunter Capture 插件 | 结构化候选人档案 |
 | 「匹配这个人」 | ③ 人岗匹配 | `match-scorer` | 候选池：5 维打分 + 风险疑点 + 录用建议 |
-| 「写个电话提纲」 | ④ 沟通纪要（前置） | recruiting-orchestrator 的 `references/hunter-interview-outline.md` | 猎头访谈提纲（30 分钟版，独立 .md） |
 | 沟通完发录音/笔记 | ④ 沟通纪要 | `comm-note-structurer` | 动机 / 薪资 / 到岗 / 顾虑 |
 | 「候选人要复试」 | ④ 复试辅导 | `interview-prep` | 复试辅导 brief |
 | 「出推荐报告」 | ⑤ 推荐 | `hunter-recommendation-report` | 7 模块推荐报告 docx |
@@ -25,6 +24,10 @@
 - 每阶段产出是下阶段输入，靠案件档案传状态，**不重复问背景**；上游缺失先补上游，不越级。
 - 人工决策点（沟通、录用、谈薪）保留人工，AI 只给弹药。
 - 随时可说「继续 [客户] [岗位] 案件」，主控读档案判断到哪一步、下一步该做什么。
+
+## 安装（macOS / Linux / Windows）
+
+按档位从 L1 纯插件到 L3 全链路，见 [`INSTALL.md`](INSTALL.md)；或对 AI 说「帮我安装 Hunter」走 `install-guide` skill。全链路支持三平台（Windows 下命令用 `py -3`，验收跑 `py -3 scripts\verify.py --quick`）。
 
 ## Hunter Capture 插件（一键抓候选人）
 
@@ -43,7 +46,6 @@
 主控 recruiting-orchestrator（读档案 → 判断阶段 → 路由 → Eval → 写回）
   ├─ ① 岗位分析 + ② 搜索     → job-card-builder
   ├─ ③ 人岗匹配              → match-scorer（+ candidate-profile / resume-diagnosis-scorer）
-  ├─ ④ 沟通纪要（前置）       → 访谈提纲模板（references/hunter-interview-outline.md）
   ├─ ④ 复试辅导 + 沟通纪要    → interview-prep / comm-note-structurer
   ├─ ⑤ 推荐报告              → hunter-recommendation-report
   └─ ⑥ 跟进 + ⑦ 复盘        → 案件档案表格 + prompt
@@ -58,12 +60,7 @@
 | `match-scorer` | ③ | 简历 vs 岗位卡，5 维定性结论 + 风险疑点 + 录用建议 |
 | `interview-prep` | ④ | 复试辅导：定制问题 + 露怯点 + 改进口径 |
 | `comm-note-structurer` | ④ | 沟通 → 动机/薪资/到岗/顾虑 4 字段 + 原话摘录 |
-| ↳ `hunter-interview-outline` | ④ 前置 | 猎头访谈提纲模板（recruiting-orchestrator/references）：30 分钟骨架 + 三道核验题 + 十条越界清单 |
 | `hunter-recommendation-report` | ⑤ | 7 模块推荐报告 docx（待核实标红） |
-| **可选** `candidate-profile` | ②/③ | 简历 → 结构化候选人档案（PDF / DOCX / 文本 / 网页） |
-| **可选** `resume-diagnosis-scorer` | ③ | 简历量化诊断评分（四轴评分体系） |
-| **可选** `sourcing-scout` | ② 前置 | 公开渠道寻访情报（公司定向 / 目标公司情报） |
-| **可选** `skillpay-onboarding` | 工具 | SkillPay 商户购买与安装技能 / 订单履约 |
 
 ## 安装 Skill 工作流
 
@@ -77,9 +74,7 @@ cp -R HunterSop/skills/. ~/.claude/skills/
 
 **运行环境**：`hunter-recommendation-report` 的 docx 渲染依赖 `python3` + `python-docx`；简历为 PDF 时需 `pypdf`（或平台自带读文件）。
 
-> 本工作流 6 个核心 skill 覆盖全流程、自包含（无硬性外部 skill 依赖）；另附 4 个可选 skill：`candidate-profile`、`resume-diagnosis-scorer`、`sourcing-scout`、`skillpay-onboarding`。
->
-> **质量检查**：`python3 scripts/skill_lint.py`、`python3 scripts/search_gate_check.py ...`、`ruff check .`（见 `ruff.toml`）→ 两份报告在 `docs/`。
+> 本工作流自包含（6 个 skill 覆盖全流程），无硬性外部 skill 依赖。`candidate-profile`、`resume-diagnosis-scorer` 为可选增强，非必需。
 
 ## 目录结构
 
@@ -90,23 +85,13 @@ HunterSop/
 ├── LICENSE
 ├── 案件档案模板.md
 ├── 猎头AI工作流SOP-落地版.md
-├── skills/                   # 10 个 Skill 定义：6 核心 + 4 可选（复制到 ~/.claude/skills/ 使用）
+├── skills/                   # 6 个 Skill 定义（复制到 ~/.claude/skills/ 使用）
 │   ├── recruiting-orchestrator/
-│   │   └── references/                # 案件档案模板、猎头访谈提纲模板
-│   │       ├── case-memory-template.md
-│   │       ├── hunter-interview-outline.md   # 猎头访谈提纲模板（阶段④前置）
-│   │       └── examples/访谈提纲_江开莉_C19_2026-12-17.md   # 提纲实例
 │   ├── job-card-builder/
 │   ├── match-scorer/
 │   ├── interview-prep/
 │   ├── comm-note-structurer/
-│   ├── hunter-recommendation-report/
-│   ├── candidate-profile/               # 可选
-│   ├── resume-diagnosis-scorer/         # 可选
-│   ├── sourcing-scout/                  # 可选
-│   └── skillpay-onboarding/             # 可选
-├── ruff.toml                 # ruff：target py311 + 排除 vendor
-├── docs/                     # skill / 代码质量报告（2026-12-24）
+│   └── hunter-recommendation-report/
 ├── extension/                # Chrome MV3 插件（抓取当前页正文）
 ├── server/                   # 本地服务（Claude 结构化 → candidates/*.md）
 ├── scripts/                  # 安装/卸载后台服务等脚本

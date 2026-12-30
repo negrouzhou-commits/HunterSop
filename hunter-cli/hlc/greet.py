@@ -32,26 +32,50 @@ def _pace_state(today: str) -> dict:
 
 
 def _note_greet(cfg: dict) -> None:
+    """2026-12-29：update_state_json 锁内读改写（audit B-12）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    st["today_count"] = int(st.get("today_count", 0)) + 1
-    st["last_ts"] = time.time()
-    config.write_state_json(PACE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["today_count"] = 0
+            st["last_ts"] = 0
+        st.setdefault("today_count", 0)
+        st.setdefault("last_ts", 0)
+        st.setdefault("cooldown_until", 0)
+        st["today_count"] = int(st.get("today_count", 0)) + 1
+        st["last_ts"] = time.time()
+        return st
+
+    config.update_state_json(PACE_FILE, _up, default={})
     activity.bump("greet")  # 账号维度总量 +1
 
 
 def _note_greet_captcha(cfg: dict) -> None:
+    """2026-12-29：update_state_json 锁内读改写（audit B-12）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    level = int(st.get("backoff_level", 0)) + 1
     pace = cfg.get("pace", {})
     lo = float(pace.get("captcha_backoff_min_s", 1800))
     hi = float(pace.get("captcha_backoff_max_s", 3600))
-    scale = 2 ** min(level - 1, 2)
-    wait = random.uniform(lo * scale, hi * scale)
-    st["backoff_level"] = level
-    st["cooldown_until"] = time.time() + wait
-    config.write_state_json(PACE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["today_count"] = 0
+            st["last_ts"] = 0
+        st.setdefault("today_count", 0)
+        st.setdefault("last_ts", 0)
+        st.setdefault("cooldown_until", 0)
+        level = int(st.get("backoff_level", 0)) + 1
+        scale = 2 ** min(level - 1, 2)
+        wait = random.uniform(lo * scale, hi * scale)
+        st["backoff_level"] = level
+        st["cooldown_until"] = time.time() + wait
+        return st
+
+    st = config.update_state_json(PACE_FILE, _up, default={})
+    level = int(st.get("backoff_level", 0))
+    wait = max(0.0, float(st.get("cooldown_until", 0)) - time.time())
     print(f"风控退避（greet）：{wait / 60:.0f} 分钟后才允许再次打招呼（第 {level} 次）",
           file=sys.stderr)
 
@@ -64,7 +88,7 @@ def _pace_before_greet(cfg: dict, force: bool) -> None:
     now = time.time()
 
     # 0) 账号总量闸门
-    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 300))
+    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 150))
     act_total = activity.total()
     if act_total >= activity_cap:
         if not force:

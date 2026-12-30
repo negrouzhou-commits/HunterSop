@@ -12,11 +12,16 @@ async function init() {
   const hintEl = document.getElementById("hint");
 
   contentEl.value = r.content;
-  modeTag.textContent = r.mode === "structured" ? "✓ 已结构化" : "待结构化（复制后粘贴给 AI）";
+  modeTag.textContent =
+    r.mode === "structured" ? "✓ 已结构化" :
+    r.mode === "list" ? "✓ 列表粗筛" :
+    "待结构化（复制后粘贴给 AI）";
 
-  if (r.mode === "structured") {
+  if (r.mode === "structured" || r.mode === "list") {
     downloadBtn.style.display = "inline-block";
-    hintEl.textContent = "已结构化完成，可复制或下载为 .md 保存。";
+    hintEl.textContent = r.mode === "list"
+      ? "粗筛完成，可复制或下载清单 .md，发给 Claude 或人工挑人细抓。"
+      : "已结构化完成，可复制或下载为 .md 保存。";
   } else {
     hintEl.textContent = "点「复制全文」，粘贴到豆包 / 千问 / WorkBuddy 即可得到结构化档案。";
     try {

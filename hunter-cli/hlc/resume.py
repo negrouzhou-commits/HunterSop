@@ -38,12 +38,23 @@ def _pace_state(today: str) -> dict:
 
 
 def _note_resume(cfg: dict) -> None:
-    """成功抓完一份简历后记账（成功才计数，失败不烧配额）。"""
+    """成功抓完一份简历后记账（成功才计数，失败不烧配额）。
+    2026-12-29：update_state_json 锁内读改写——并发 worker 不再丢计数（audit B-12）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    st["today_count"] = int(st.get("today_count", 0)) + 1
-    st["last_ts"] = time.time()
-    config.write_state_json(PACE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["today_count"] = 0
+            st["last_ts"] = 0
+        st.setdefault("today_count", 0)
+        st.setdefault("last_ts", 0)
+        st.setdefault("cooldown_until", 0)
+        st["today_count"] = int(st.get("today_count", 0)) + 1
+        st["last_ts"] = time.time()
+        return st
+
+    config.update_state_json(PACE_FILE, _up, default={})
     activity.bump("resume")  # 账号维度总量 +1
 
 
@@ -57,18 +68,31 @@ def _prompt_resume_riskstop() -> None:
 
 
 def _note_resume_captcha(cfg: dict) -> None:
-    """验证码/风控后：进冷却，连续触发翻倍（和 search 的 backoff 同一套逻辑）。"""
+    """验证码/风控后：进冷却，连续触发翻倍（和 search 的 backoff 同一套逻辑）。
+    2026-12-29：update_state_json 锁内读改写（backoff_level 并发不丢）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    level = int(st.get("backoff_level", 0)) + 1
     pace = cfg.get("pace", {})
     lo = float(pace.get("captcha_backoff_min_s", 1800))
     hi = float(pace.get("captcha_backoff_max_s", 3600))
-    scale = 2 ** min(level - 1, 2)
-    wait = random.uniform(lo * scale, hi * scale)
-    st["backoff_level"] = level
-    st["cooldown_until"] = time.time() + wait
-    config.write_state_json(PACE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["today_count"] = 0
+            st["last_ts"] = 0
+        st.setdefault("today_count", 0)
+        st.setdefault("last_ts", 0)
+        st.setdefault("cooldown_until", 0)
+        level = int(st.get("backoff_level", 0)) + 1
+        scale = 2 ** min(level - 1, 2)
+        wait = random.uniform(lo * scale, hi * scale)
+        st["backoff_level"] = level
+        st["cooldown_until"] = time.time() + wait
+        return st
+
+    st = config.update_state_json(PACE_FILE, _up, default={})
+    level = int(st.get("backoff_level", 0))
+    wait = max(0.0, float(st.get("cooldown_until", 0)) - time.time())
     print(f"风控退避（resume）：{wait / 60:.0f} 分钟后才允许再次细抓（第 {level} 次）",
           file=sys.stderr)
 
@@ -85,7 +109,7 @@ def _pace_before_resume(cfg: dict, force: bool) -> None:
     now = time.time()
 
     # 0) 账号总量闸门（和 search 共享 activity.total()）
-    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 300))
+    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 150))
     act_total = activity.total()
     if act_total >= activity_cap:
         if not force:
@@ -244,7 +268,7 @@ def run_resume(url: str, force: bool = False, use_api: bool = False) -> dict:
             from patchright.sync_api import sync_playwright
             pw = sync_playwright().start()
             try:
-                conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}")
+                conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
                 ctx = conn.contexts[0] if conn.contexts else conn.new_context()
                 data = _resume_via_api(ctx, rid)
                 conn.close()

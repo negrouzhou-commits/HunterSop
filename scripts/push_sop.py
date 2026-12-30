@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""sop 分发仓推送工具（2026-12-30 新增，根治 sha1↔sha256 hash 不匹配）。
+
+背景：GitHub HunterSop 建仓时为 sha256 对象格式，本地 Hunter 是 sha1，
+跨算法连 fetch 都不通，`git push sop` 必报
+`fatal: the receiving end does not support this repository's hash algorithm`。
+2026-12-28 起多次用 /tmp 临时 clone 手工绕过（易丢易错），用户拍板改为
+**常驻独立分发仓**方案：sop 不再是 Hunter 的推送远程，而是独立 clone，
+本脚本负责「白名单同步 + 提交 + 推送」全流程。
+
+用法：
+  python3 scripts/push_sop.py -m "feat(xxx): 消息"   # 同步白名单→commit→push
+  python3 scripts/push_sop.py --check                 # 只做健康检查（verify 用）
+  python3 scripts/push_sop.py --dry-run -m "..."      # 打印将同步的文件，不提交
+环境变量：
+  HUNTER_SOP_DIR   独立 clone 路径（默认 ~/proj/HunterSop）
+退出码：0 成功/无变更；1 失败；2 用法错误。
+
+铁律：
+  - 白名单硬编码于 SOP_PATHS——**案件数据（candidates/案件/TaskNotes/岗位 等）
+    永不出现在名单里**，新增路径先过「是不是流程资产」这一问；
+  - Hunter 仓库内的 `sop` remote 只作为 URL 来源（git remote get-url sop），
+    禁止直接 `git push sop`（sha256，必报 hash 错）。
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HUNTER = Path(__file__).resolve().parent.parent
+SOP_DIR = Path(os.environ.get("HUNTER_SOP_DIR",
+                              Path.home() / "proj" / "HunterSop"))
+
+# ── 流程资产白名单（同步到 sop 分发仓的顶层条目）────────────────────────
+SOP_PATHS = [
+    "skills/",
+    "scripts/",
+    "hunter-cli/",                     # 自动排除 hunter-cli/state/
+    "extension/",
+    "server/",
+    ".github/",
+    "docs/agents/",
+    "docs/WorkBuddy-使用手册.md",
+    "README.md",
+    "README-Hunter-Capture.md",
+    "INSTALL.md",
+    "CLAUDE.md",
+    "Hunter-工作流手册.md",
+    "案件档案模板.md",
+    "LICENSE",
+    "ruff.toml",
+    "setup.sh",
+    "start.sh",
+    "Hunter-Windows/",                 # Windows 分发包（排除 *.zip 打包产物）
+]
+EXCLUDE_PARTS = {"state",              # hunter-cli/state 风控与登录态数据
+                 ".venv", "venv",      # Python 虚拟环境（机器相关，绝不分发）
+                 "__pycache__", "node_modules", ".pytest_cache", ".DS_Store"}
+EXCLUDE_SUFFIXES = {".zip", ".pyc"}
+
+
+def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> str:
+    r = subprocess.run(cmd, cwd=str(cwd) if cwd else None,
+                       capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"命令失败 {cmd[0]}: {(r.stderr or r.stdout).strip()[:300]}")
+    return (r.stdout or "").strip()
+
+
+def sop_url() -> str:
+    """从 Hunter 仓的 sop remote 读 URL（该 remote 仅作配置来源，不用于 push）。"""
+    url = run(["git", "remote", "get-url", "sop"], cwd=HUNTER)
+    if "HunterSop" not in url:
+        raise RuntimeError(f"sop remote URL 异常：{url}")
+    return url
+
+
+def ensure_clone() -> None:
+    if (SOP_DIR / ".git").exists():
+        return
+    SOP_DIR.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[clone] {SOP_DIR} 不存在，fresh clone（sha256 仓必须独立 clone）")
+    run(["git", "clone", sop_url(), str(SOP_DIR)])
+
+
+def iter_src(rel: str):
+    """展开白名单条目为文件级清单（含排除规则），返回 (src, dst) 对。"""
+    src = HUNTER / rel
+    if not src.exists():
+        return
+    if src.is_file():
+        if src.suffix not in EXCLUDE_SUFFIXES:
+            yield src, SOP_DIR / rel
+        return
+    for p in src.rglob("*"):
+        if not p.is_file():
+            continue
+        if p.suffix in EXCLUDE_SUFFIXES:
+            continue
+        if any(part in EXCLUDE_PARTS for part in p.relative_to(HUNTER).parts):
+            continue
+        yield p, SOP_DIR / p.relative_to(HUNTER)
+
+
+def sync(dry: bool) -> list[str]:
+    """mirror 语义同步：白名单条目整体替换；源侧已删除的文件目标侧同步删除。"""
+    changed: list[str] = []
+    # 先删目标侧白名单条目对应的旧内容（目录级替换，防残留）
+    for rel in SOP_PATHS:
+        dst = SOP_DIR / rel
+        if dst.exists() and not dry:
+            if dst.is_dir():
+                shutil.rmtree(dst)
+            else:
+                dst.unlink()
+    for src, dst in (f for rel in SOP_PATHS for f in iter_src(rel)):
+        rel_show = str(src.relative_to(HUNTER))
+        same = dst.exists() and dst.read_bytes() == src.read_bytes()
+        if not same:
+            changed.append(rel_show)
+            if not dry:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+    return changed
+
+
+def check() -> int:
+    problems = []
+    try:
+        url = sop_url()
+    except Exception as e:
+        problems.append(str(e))
+        url = "?"
+    if not (SOP_DIR / ".git").exists():
+        problems.append(f"独立 clone 缺失：{SOP_DIR} —— 首次跑 push_sop.py 会自动 clone")
+    else:
+        fmt = run(["git", "rev-parse", "--show-object-format"], cwd=SOP_DIR)
+        if fmt != "sha256":
+            problems.append(f"{SOP_DIR} 对象格式 {fmt}（预期 sha256，与 HunterSop 远程一致）")
+        dirty = run(["git", "status", "--porcelain"], cwd=SOP_DIR)
+        if dirty:
+            problems.append(f"{SOP_DIR} 有未提交改动 {len(dirty.splitlines())} 项")
+    if problems:
+        for p in problems:
+            print(f"[FAIL] {p}")
+        return 1
+    print(f"[OK] sop 分发仓健康：{SOP_DIR}（sha256 ✓ 干净 ✓ URL {url}）")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    msg, dry = None, False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--check":
+            return check()
+        if a == "--dry-run":
+            dry = True
+        elif a == "-m":
+            if i + 1 >= len(argv):
+                print("用法：push_sop.py -m \"消息\" [--dry-run] | --check")
+                return 2
+            msg = argv[i + 1]
+            i += 1
+        else:
+            print(f"未知参数 {a}")
+            return 2
+        i += 1
+    if not msg:
+        print('必须 -m "提交消息"（或 --check）')
+        return 2
+
+    ensure_clone()
+    changed = sync(dry)
+    if dry:
+        for c in changed:
+            print(f"[dry] {c}")
+        print(f"DRY-RUN：将同步 {len(changed)} 个文件（未提交未推送）")
+        return 0
+    if not changed:
+        print("[OK] 白名单内容与分发仓一致，无变更可推")
+        return 0
+
+    head = run(["git", "rev-parse", "HEAD"], cwd=HUNTER)
+    full = f"{msg}\n\nSource-Commit: {head}\nSynced-At: {time.strftime('%Y-%m-%d %H:%M:%S')}"
+    run(["git", "add", "-A"], cwd=SOP_DIR)
+    run(["git", "commit", "-m", full], cwd=SOP_DIR)
+    run(["git", "push", "origin", "HEAD"], cwd=SOP_DIR)
+    cmt = run(["git", "rev-parse", "--short", "HEAD"], cwd=SOP_DIR)
+    print(f"[OK] 同步 {len(changed)} 文件 → 分发仓 commit {cmt} 已推送")
+    for c in changed[:10]:
+        print(f"      {c}")
+    if len(changed) > 10:
+        print(f"      … 共 {len(changed)} 项")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

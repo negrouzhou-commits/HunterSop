@@ -7,7 +7,7 @@
 # 用法:
 #   bash scripts/verify.sh              # 跑全部门禁
 #   bash scripts/verify.sh --quick      # 只跑快的（跳过需要真实数据的门禁）
-#   bash scripts/verify.sh --only tests # 只跑某一门禁（tests|lint|search|match）
+#   bash scripts/verify.sh --only tests # 只跑某一门禁（tests|lint|search|wiring|ids|offlimits）
 #
 # 退出码: 0 = 全绿；1 = 有门禁失败。
 #
@@ -163,6 +163,72 @@ if should_run wiring; then
   else
     record "跨 harness skill 接线" 1 "接线断了"
     printf "$WIRE_ERR\n"
+  fi
+fi
+
+# ------------------------------------------- 5. 细抓 id 契约校验（2026-12-29 新增）
+# 起因：广州健康产投案「简历编号异常」——hlc_resume_ids.py gen 输出带引号行（"rid|seq|..."），
+# 而旧 .sh 细抓脚本（已删）曾用 `read -r rid` 不剥引号，引号被拼进 res_id_encode= URL，
+# 平台报「简历编号异常」。这是两个组件间**格式契约断裂**（不同会话产出、无端到端测试）。
+# 固化规则（机器可判定，不靠模型记忆）：
+#   a) 所有 candidates/_lists/*细抓ids*.txt 的每一行必须是「裸行」：
+#      行首行尾无引号，rid 段 ^[0-9A-Za-z]{20,}$，整行 ≥3 个 | 分段；
+#   b) bin/hlc 与 /opt/homebrew/bin/hlc 都必须能 exec 成功（防 wrapper 自递归/坏链——
+#      同日第二起事故：repo wrapper 被覆盖成 exec 自己 → zsh 自旋烧 CPU，批处理全挂）。
+if should_run ids; then
+  echo ""
+  echo "── [5/5] 细抓 id 契约 ────────────────────────"
+  OUT=$("$PY" scripts/check_resume_ids_contract.py 2>&1)
+  RC=$?
+  if [ $RC -eq 0 ]; then
+    record "细抓 id 契约" 0 "$(echo "$OUT" | tail -1)"
+  else
+    record "细抓 id 契约" 1 "格式契约断裂"
+    echo "$OUT" | head -10 | sed 's/^/          /'
+  fi
+  # wrapper 冒烟：两个入口都 --version 秒回（>10s 视为自旋/挂起）
+  # macOS 无 timeout 命令 → 用 perl alarm 实现（2026-12-29）
+  for HLC_BIN in "$REPO_ROOT/hunter-cli/bin/hlc" /opt/homebrew/bin/hlc; do
+    if [ ! -x "$HLC_BIN" ]; then
+      record "细抓 id 契约" 1 "$HLC_BIN 不可执行"
+      continue
+    fi
+    if ! perl -e 'alarm 10; exec @ARGV' -- "$HLC_BIN" --version >/dev/null 2>&1; then
+      record "细抓 id 契约" 1 "$HLC_BIN --version 超时（wrapper 自旋/挂起？）"
+    fi
+  done
+fi
+
+# ------------------------------------------- 6. off-limits 客户关联禁挖校验（2026-12-30 新增）
+# 起因：2026-12-30 广州健康产投案，搜索策略把「集团同源」当定向挖角对象，
+# 客户自己的集团兄弟机构（广州金控基金）4 人进候选池还标了 A 级触达，被用户纠正。
+# 固化：案件档案「##/### 客户关联与禁挖名单」节为数据源，校验候选池「现职」
+# 不命中名单（双向子串）；命中且无「禁挖摘牌」标注 = FAIL，逼处置留痕。
+# 纯本地文档检查，不碰平台 → --quick 也跑。
+if should_run offlimits; then
+  echo ""
+  echo "── [6/6] off-limits 客户关联禁挖 ────────────"
+  OUT=$("$PY" scripts/offlimits_check.py --selftest 2>&1)
+  if [ $? -ne 0 ]; then
+    record "off-limits 禁挖" 1 "自测失败：$OUT"
+  else
+    OL_ANY=0
+    OL_OUT=""
+    for CASE_FILE in 案件/案件档案_*.md; do
+      [ -f "$CASE_FILE" ] || continue
+      if ! grep -q "客户关联与禁挖名单" "$CASE_FILE"; then continue; fi
+      C_OUT=$("$PY" scripts/offlimits_check.py --case "$CASE_FILE" 2>&1)
+      C_RC=$?
+      OL_OUT="${OL_OUT}${C_OUT}\n"
+      if [ $C_RC -ne 0 ]; then OL_ANY=1; fi
+    done
+    if [ $OL_ANY -eq 0 ]; then
+      record "off-limits 禁挖" 0 "$(echo "$OL_OUT" | grep -c '^\[DONE\]') 条已摘牌留痕 / 0 未处置"
+    else
+      record "off-limits 禁挖" 1 "候选池有客户关联机构在职者未摘牌"
+      echo "$OL_OUT" | grep '^\[FAIL\]' | head -8 | sed 's/^/          /'
+      echo "          修复：命中条目摘出触达序列，档案 §4 + 候选池底稿加「禁挖摘牌」标注"
+    fi
   fi
 fi
 

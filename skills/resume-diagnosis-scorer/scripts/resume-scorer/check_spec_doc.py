@@ -108,7 +108,8 @@ def parse_code() -> dict[str, dict[str, int]]:
     pdfs = sorted(glob.glob(str(corpus / "**" / "*.pdf"), recursive=True)) + \
         sorted(glob.glob(str(corpus / "**" / "*.docx"), recursive=True))
     if not pdfs:
-        raise RuntimeError(f"找不到简历样本（{corpus} 下无 pdf/docx），无法取运行时真值")
+        raise RuntimeError(f"找不到简历样本（{corpus} 下无 pdf/docx），无法取运行时真值；"
+                           "先设 RESUME_CORPUS_DIR 指向语料根目录")
     r = parse_file(pdfs[0])
     a = evaluate_layer_a(r)
     b = evaluate_layer_b_offline(r)

@@ -7,10 +7,13 @@
   3. 仓库 skill 是否在用户级 skills 根可发现（~/.dsh/skills 或 ~/.agents/skills）
   4. 用户级与仓库同名 SKILL.md 内容一致
   5. 关键跨文件引用: orchestrator 要求「触达弹药」→ 模板里必须有；「搜索回执」→ 模板里必须有
+  6. 脚本里硬编码 /Users/<别人>/ 路径（2026-12-29 agnix 扫描发现：check_regression.py 的
+     语料指向原作者机器，本机全部跳过，回归空转无人察觉）→ WARN 提醒核实
 
 用法: python3 scripts/skill_lint.py
 退出码: 0 = 无 error（可以有 warning）；1 = 有 error。
 """
+import getpass
 import re
 from pathlib import Path
 
@@ -101,6 +104,23 @@ def main():
             errors.append(f"[template-gap] orchestrator 要求「{must}」节，但 case-memory-template 没有")
     if "搜索回执" in orch and "搜索回执" not in tmpl:
         errors.append("[template-gap] orchestrator 要求「搜索回执」，但 case-memory-template 没有")
+
+    # 检查 6：skills/ 下脚本硬编码 /Users/<别人>/ —— 跨机器必失效，且有「逐条跳过不报错」的
+    # 静默空转风险（语料/基线全跳过 = 回归无保护，但退出码可能仍是 0）。
+    user_re = re.compile(r"/Users/([A-Za-z0-9_.-]+?)/")
+    cur_user = getpass.getuser()
+    for sf in sorted(ROOT.rglob("*")):
+        if sf.suffix not in (".py", ".sh") or not sf.is_file() or "__pycache__" in sf.parts:
+            continue
+        try:
+            stext = sf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for um in sorted({m.group(1) for m in user_re.finditer(stext)}):
+            if um != cur_user:
+                relf = sf.relative_to(REPO)
+                warnings.append(f"[foreign-path] {relf}: 硬编码 /Users/{um}/（非本机用户 {cur_user}），"
+                                f"跨机器必失效——若是语料/基线路径，改成 RESUME_CORPUS_DIR 类环境变量")
 
     print(f"SKILL.md files: {len(files)}")
     for e in errors:

@@ -2,7 +2,7 @@
 
 > 一份照着跑的说明书。给「人 + Agent」一起看：人负责决策，Agent 负责取证和产出。
 >
-> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁）。
+> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁，macOS/Linux）与 `scripts/verify.py`（Windows 等无 bash 环境用，同一套四门禁）。
 
 ---
 
@@ -101,9 +101,9 @@ hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 - `--company` —— 公司定向必须真跑多公司组合搜，不能拿「公司名 + 渠道」关键词框逐家搜。
 - **旧案档案里的搜索记录是历史快照，不是当前用法。** 以 `hlc search --help` 和本文为准。
 
-**细抓并发**（151 人串行 3h → 并发 ~20min）：
+**细抓并发**（151 人串行 3h → 并发 ~20min；跨平台 2026-12-28 起）：
 ```bash
-scripts/resume_batch_parallel.sh <ids文件> <并发3-4> <前缀>
+python3 scripts/resume_batch_parallel.py <ids文件> <并发3-4> <前缀>   # Windows 用 py -3
 ```
 N worker 取模分片、启动错峰、每 worker 独立随机间隔 5–15s、断点续跑 + 三校验 + STOP 文件风控联动。
 
@@ -113,7 +113,7 @@ N worker 取模分片、启动错峰、每 worker 独立随机间隔 5–15s、�
 - **agent_flag 解除后至少冷却半天**再恢复自动化，且恢复第一天搜索轮次减半（一次 1–2 轮公司定向，中间插人工浏览打断机器模式）；
 - **搜索姿势三参数（用户 2026-12-27 拍板）**：① 公司数 ≤3 家/轮（6 家拆 2 轮）；② 职位词 ≤2 个/轮（4 个职能词改 2 个核心词，如「产品 总监」）；③ 翻页 ≤1 页（30 卡够粗筛，不够再补搜）。**轮次间隔不改**（保持现有节奏）；
 - **大厂定向拆单公司搜**：`--company 字节跳动` 一家一家来，避免「5 家大厂 + 3 个职能词 + 翻页」的组合指纹；
-- **细抓本身安全**（30–90s 随机间隔），但与搜索共享 `today_activity.json` 账号总量，风控敏感期两者都停；
+- **细抓本身安全**（最小间隔 30s + 随机补齐；不是固定 30–90s 区间），但与搜索共享 `today_activity.json` 账号总量，风控敏感期两者都停；
 - 本地 `max_daily_activity=300` 太松，平台实际阈值可能 ~50–80 次/天（尤其对刚被标记的账号），建议下调到 ~150。
 
 ---
@@ -224,7 +224,7 @@ bash scripts/verify.sh --only tests # 单跑某一项（tests|lint|search|wiring
 | 门禁 | 检查什么 | 失败意味着 |
 |:--|:--|:--|
 | 1 tests | `hunter-cli` 单元测试（`unittest discover`，**不是 pytest**） | 代码改坏了 |
-| 2 lint | skill frontmatter / 死引用 / 跨文件契约 / 用户级一致性 | skill 坏了或不同步 |
+| 2 lint | skill frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径 | skill 坏了或不同步 |
 | 3 search | 当天 `hlc search` 回执：翻页够不够、有没有停在验证码页、公司定向带没带 | **搜索质量不合格，要重搜** |
 | 4 wiring | `.claude/skills` 软链 + DSH vendor + profile preset 覆盖 | 跨 harness 接线断了 |
 

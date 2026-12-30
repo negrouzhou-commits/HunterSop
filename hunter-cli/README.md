@@ -16,7 +16,7 @@
 | 登录克制 | 24h 内交互式登录上限 3 次；登录态长期保留在 profile |
 | 配置驱动 | 接口/选择器全部在 `config/hliepin.json`，平台改版改配置不改代码 |
 | Agent 友好 | 所有命令支持 `--json`；逆向线索自动存档 `state/discovery.json` |
-| 无常驻 | 每条命令拉起→执行→关闭，不维护守护进程（杜绝连接残局） |
+| 常驻优先 | `daemon start` 后所有命令复用常驻浏览器（2026-12-19 起）；daemon 不在时回退「拉起→执行→关闭」临时模式，登录态保留在 state/profile/ |
 
 ## 快速开始
 
@@ -116,14 +116,14 @@ hlc 有三层节奏控制（防平台风控）：
 
 | 层 | 文件 | 管什么 | 阈值 |
 |:--|:--|:--|:--|
-| 命令级 | `state/search_pace.json` 等 | 各自最小间隔 + 每日上限 | search: 15s/40次；resume: 30-90s/150次；greet: 120-300s/50次 |
+| 命令级 | `state/search_pace.json` 等 | 各自最小间隔 + 每日上限 | search: 15s/40次；resume: 最小间隔30s/150次；greet: 最小间隔120s/50次（间隔语义=距上次不足时随机补齐，非固定区间） |
 | 账号级 | `state/today_activity.json` | 所有候选人相关操作总数 | 150 次/天 |
 | 熔断级 | `state/risk.json` | 验证码/账号异常 → 全局停止 | 需 `hlc risk --clear` 人工确认 |
 
 **铁律**：
 - 禁止 `--force` 跳过节奏——它只跳过本地提醒，不跳过平台看到的行为
 - 触发验证码/账号异常 → 立即停，`hlc risk --clear` 前不要重试
-- 出现「第三方 AI Agent 工具」账号级提示 → 自动化性质已定，需人工解除 `agent_flag`
+- 出现「第三方 AI Agent 工具」账号级提示 → 自动化性质已定，需人工解除 `agent_flag`（流程：官网正常使用 ≥1 天 → `hlc risk --clear --confirm-agent-flag`）
 
 ## 常见问题
 

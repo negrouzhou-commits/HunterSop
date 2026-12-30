@@ -49,6 +49,13 @@ def build(out: Path) -> None:
     cases = [(p, m, None) for p in CORPUS if p.exists() for m in ("llm", "offline")]
     if JD.exists() and CORPUS[2].exists():
         cases.append((CORPUS[2], "llm", JD))
+    if not cases:
+        # 与 check_regression 同一口径：0 用例录出的「空基线」会在 compare 时全判缺失，
+        # 假绿比失败更糟。拒绝录制并给出与回归脚本一致的可执行修复提示。
+        from check_regression import CORPUS_ROOT
+        print(f"❌ 语料 0/{len(CORPUS)} 可用（{CORPUS_ROOT}），拒绝录空基线。")
+        print("   先设 RESUME_CORPUS_DIR 指向语料根目录（12 份简历所在处）。")
+        sys.exit(2)
     for i, (p, mode, jd) in enumerate(cases):
         d = out / f"{i:02d}_{mode}{'_jd' if jd else ''}"
         d.mkdir()

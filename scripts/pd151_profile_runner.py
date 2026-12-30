@@ -5,7 +5,9 @@
 """
 import glob, os, re, subprocess, sys, time
 
-PY = 'server/.venv/bin/python'
+# venv python：Windows 是 Scripts\python.exe（2026-12-28 跨平台）
+PY = ('server/.venv/Scripts/python.exe' if os.name == 'nt'
+      else 'server/.venv/bin/python')
 BATCH = 'skills/candidate-profile/scripts/batch_api.py'
 TXT, DONE = 'candidates/_txt', 'candidates/_txt_done'
 os.makedirs(DONE, exist_ok=True)

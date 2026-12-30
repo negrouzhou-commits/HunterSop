@@ -31,27 +31,49 @@ def _pace_state(today: str) -> dict:
 
 
 def _note_search_success() -> None:
+    """2026-12-29：update_state_json 锁内读改写（audit B-12）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    st["search_streak"] = int(st.get("search_streak", 0)) + 1
-    st["backoff_level"] = max(0, int(st.get("backoff_level", 0)) - 1)
-    st["cooldown_until"] = 0
-    config.write_state_json(PACE_STATE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["search_streak"] = 0
+        st.setdefault("search_streak", 0)
+        st.setdefault("backoff_level", 0)
+        st.setdefault("cooldown_until", 0)
+        st["search_streak"] = int(st.get("search_streak", 0)) + 1
+        st["backoff_level"] = max(0, int(st.get("backoff_level", 0)) - 1)
+        st["cooldown_until"] = 0
+        return st
+
+    config.update_state_json(PACE_STATE_FILE, _up, default={})
 
 
 def _note_captcha_backoff(cfg: dict) -> None:
-    """验证码/账号异常后：下次搜索前强制退避，连续触发则退避区间翻倍（封顶 4 倍）。"""
+    """验证码/账号异常后：下次搜索前强制退避，连续触发则退避区间翻倍（封顶 4 倍）。
+    2026-12-29：update_state_json 锁内读改写（audit B-12）。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    st = _pace_state(today)
-    level = int(st.get("backoff_level", 0)) + 1
     pace = cfg.get("pace", {})
     lo = float(pace.get("captcha_backoff_min_s", 1800))
     hi = float(pace.get("captcha_backoff_max_s", 3600))
-    scale = 2 ** min(level - 1, 2)
-    wait = random.uniform(lo * scale, hi * scale)
-    st["backoff_level"] = level
-    st["cooldown_until"] = time.time() + wait
-    config.write_state_json(PACE_STATE_FILE, st)
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["search_streak"] = 0
+        st.setdefault("search_streak", 0)
+        st.setdefault("backoff_level", 0)
+        st.setdefault("cooldown_until", 0)
+        level = int(st.get("backoff_level", 0)) + 1
+        scale = 2 ** min(level - 1, 2)
+        wait = random.uniform(lo * scale, hi * scale)
+        st["backoff_level"] = level
+        st["cooldown_until"] = time.time() + wait
+        return st
+
+    st = config.update_state_json(PACE_STATE_FILE, _up, default={})
+    level = int(st.get("backoff_level", 0))
+    wait = max(0.0, float(st.get("cooldown_until", 0)) - time.time())
     print(f"风控退避：{wait / 60:.0f} 分钟后才允许再次搜索（第 {level} 次，--force 可跳过）",
           file=sys.stderr)
 
@@ -281,6 +303,10 @@ def _type_into_keyword_box(page, text: str, kw_hint: str = "搜职位/公司/行
     return True
 
 
+class MatchAnySwitchFailed(Exception):
+    """--match any 的下拉切换失败（audit C：静默降级为 AND 会产生 0 结果/噪音暴增）。"""
+
+
 def _set_keyword_match_any(page) -> bool:
     """把关键词框的匹配逻辑从「包含全部关键词」切到「包含任意关键词」(2026-12-25 新增 --match any)。
 
@@ -321,8 +347,9 @@ def _ensure_keyword_match_any(page) -> bool:
         if _set_keyword_match_any(page):
             return True
         time.sleep(0.8)
-    print("⚠️ 未能切到「包含任意关键词」——本次按「包含全部」搜（很可能 0 结果）", file=sys.stderr)
-    return False
+    # 2026-12-29 audit C：切失败不再静默降级为 AND 搜（AND 语义下多词=0 结果、噪音暴增）——
+    # 改抛 MatchAnySwitchFailed，由 run_search 顶层转成明确报错返回（--match any 语义不可靠时拒绝执行）。
+    raise MatchAnySwitchFailed("未能切到「包含任意关键词」（下拉切换两次均失败，页面可能改版或未渲染）")
 
 
 def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hint: str) -> bool:
@@ -513,7 +540,7 @@ def _pace_before_search(cfg: dict, force: bool) -> None:
     now = time.time()
 
     # 0) 账号总量闸门（最优先：今天所有高频操作加起来超阈值就停）
-    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 300))
+    activity_cap = int(cfg.get("limits", {}).get("max_daily_activity", 150))
     act_total = activity.total()
     if act_total >= activity_cap:
         if not force:
@@ -596,12 +623,14 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
     # 每日量控（业务风控主因是量，不是技术指纹）
     import datetime as _dt
     today = _dt.date.today().isoformat()
-    counter = config.read_state_json("daily_search_count.json", {})
-    if counter.get("date") != today:
-        counter = {"date": today, "count": 0}
+    def _bump_count(c: dict) -> dict:
+        if c.get("date") != today:
+            c = {"date": today, "count": 0}
+        c["count"] = int(c.get("count", 0)) + 1
+        return c
+
+    counter = config.update_state_json("daily_search_count.json", _bump_count, default={})
     cap = int(cfg.get("limits", {}).get("max_searches_per_day", 40))
-    counter["count"] += 1
-    config.write_state_json("daily_search_count.json", counter)
     activity.bump("search")  # 账号维度总量 +1
     if counter["count"] > cap:
         if not force:
@@ -703,6 +732,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                             page.keyboard.press("Enter")
                     except Exception:  # noqa: BLE001, S110
                         page.keyboard.press("Enter")
+            except MatchAnySwitchFailed:
+                raise
             except Exception as e:  # noqa: BLE001
                 print(f"职位名称框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
         elif combo:
@@ -712,6 +743,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                 typed = _type_combo(page, companies, keyword,
                                     scfg.get("keyword_placeholder_contains", "搜职位/公司/行业"),
                                     scfg.get("company_placeholder_contains", "搜索公司"))
+            except MatchAnySwitchFailed:
+                raise
             except Exception as e:  # noqa: BLE001
                 print(f"组合搜索输入失败：{type(e).__name__}: {e}", file=sys.stderr)
         elif company:
@@ -724,6 +757,8 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                 if match == "any":
                     _ensure_keyword_match_any(page)
                 typed = _type_into_select(page, box_hint, term)
+            except MatchAnySwitchFailed:
+                raise
             except Exception as e:  # noqa: BLE001
                 print(f"AntD 搜索框输入失败：{type(e).__name__}: {e}", file=sys.stderr)
         if not typed and not company:
@@ -782,8 +817,10 @@ def run_search(keyword: str | None = None, city: str | None = None, years: str |
                     _stop_search_risk(f"翻页后触发猎聘验证码/安全拦截页：{cap_url}", cfg)
                     return {"ok": False, "error": f"翻页后触发猎聘验证码页（{cap_url}）。今天停搜；人工核验后 `hlc risk --clear`，明日再试。"}
                 # 翻一页≈一次结果加载，计入每日量控（业务风控看的是量）
-                counter["count"] += 1
-                config.write_state_json("daily_search_count.json", counter)
+                counter = config.update_state_json(
+                    "daily_search_count.json",
+                    lambda c: {**c, "count": int(c.get("count", 0)) + 1},
+                    default={"date": today, "count": 0})
                 activity.bump("search_pages")  # 翻页也算账号维度总量
                 if counter["count"] > cap:
                     print(f"⚠️ 今日已加载 {counter['count']} 页（建议上限 {cap}）——翻页到此为止", file=sys.stderr)

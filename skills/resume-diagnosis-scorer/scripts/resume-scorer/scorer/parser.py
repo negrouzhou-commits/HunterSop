@@ -7,10 +7,19 @@
 """
 from __future__ import annotations
 
-import itertools
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+try:                                  # itertools.pairwise 要 3.10+；3.9 走回退
+    from itertools import pairwise
+except ImportError:                   # pragma: no cover
+    def pairwise(iterable):           # 与 CPython 文档等价的滑动成对
+        it = iter(iterable)
+        prev = next(it, None)
+        for cur in it:
+            yield prev, cur
+            prev = cur
 
 
 @dataclass
@@ -80,7 +89,7 @@ class ParsedResume:
             xs = sorted(x["x1"] for x in blocks if key(x) == k)
             longs = [v for v in xs if v >= xs[-1] * 0.7] or xs
             right[k] = longs[len(longs) // 2]
-        for x, y in itertools.pairwise(blocks):
+        for x, y in pairwise(blocks):
             d = y["top"] - x["top"]
             if key(x) == key(y) and x["h"] * 0.9 <= d <= x["h"] * 3.0:
                 pitches.setdefault(key(x), []).append(d)

@@ -99,7 +99,8 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
         conn = None
         try:
             print(f"复用常驻浏览器 127.0.0.1:{info['port']}", file=sys.stderr)
-            conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}")
+            # 2026-12-29：加 timeout——CDP 端口僵死时曾整体挂起（audit B-16）
+            conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
             ctx = conn.contexts[0] if conn.contexts else conn.new_context()
             page = ctx.new_page()
             yield page, ctx
@@ -158,7 +159,7 @@ def close_tabs(res_ids: list[str]) -> list[str]:
     closed = []
     pw = sync_playwright().start()
     try:
-        conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}")
+        conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
         ctx = conn.contexts[0] if conn.contexts else None
         if not ctx:
             return []

@@ -125,7 +125,9 @@ class EnsureMatchAnyTest(unittest.TestCase):
             self.assertTrue(search._ensure_keyword_match_any(None))
         self.assertEqual(m.call_count, 2)
 
-    def test_two_failures_returns_false(self):
+    def test_two_failures_raises(self):
+        # 2026-12-29 audit C：切失败不再静默返回 False（会降级为 AND 搜），改抛 MatchAnySwitchFailed
         with patch.object(search, "_set_keyword_match_any", return_value=False) as m:
-            self.assertFalse(search._ensure_keyword_match_any(None))
+            with self.assertRaises(search.MatchAnySwitchFailed):
+                search._ensure_keyword_match_any(None)
         self.assertEqual(m.call_count, 2)

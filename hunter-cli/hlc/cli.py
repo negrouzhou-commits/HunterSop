@@ -66,7 +66,7 @@ def main(argv=None) -> int:
                                "对 --job 的全部职位词生效")
     p_search.add_argument("--match", default="all", choices=["all", "any"], metavar="匹配逻辑",
                           help="关键词框匹配逻辑：all=包含全部关键词（默认，AND）/ any=包含任意关键词（OR，2026-12-25 新增）；"
-                               "仅对关键词框有效（位置参数/--kws）；与 --job 同用时作用于位置关键词框（2026-12-26 新增）")
+                               "仅对关键词框有效（位置参数/--kws）；与 --job 同用时作用于位置关键词框（2026-12-26 新增）；⚠️ --job 与 --kws 同用时 --kws 被忽略（职位框模式只接受位置关键词）")
     p_search.add_argument("--city", default=None, help="筛选器：目前城市，多选逗号分隔（如：成都,重庆,绵阳 → 一次搜索覆盖多城）")
     p_search.add_argument("--years", default=None, help="筛选器：工作年限（如：5-10年）")
     p_search.add_argument("--edu", default=None, help="筛选器：教育经历（如：本科）")

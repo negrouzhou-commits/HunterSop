@@ -72,6 +72,7 @@ def load_config() -> dict:
         "output_dir": "../candidates",
         "max_input_chars": 150000,
         "save_raw": True,
+        "current_case": "",   # 当前案件（案件档案名，含 .md；空=不打标）
     }
     path = os.path.join(BASE_DIR, "config.json")
     if os.path.exists(path):
@@ -241,6 +242,24 @@ class CandidateProfile(_Model):
     tags: list[str] = Field(default_factory=list)
 
 
+class ListEntry(_Model):
+    """搜索结果列表页里一个候选人卡片的摘要。"""
+    name: str = ""
+    title: str | None = None            # 当前职位
+    company: str | None = None          # 当前公司
+    location: str | None = None         # 城市
+    work_years: str | None = None       # 工作年限
+    degree: str | None = None           # 学历
+    salary: str | None = None           # 薪资（当前或期望，按原文）
+    status: str | None = None           # 求职状态/活跃度
+    keywords: list[str] = Field(default_factory=list)  # 卡片上的技术/行业关键词
+    note: str | None = None             # 一句话亮点或缺口（只基于原文）
+
+
+class ScreenList(_Model):
+    items: list[ListEntry] = Field(default_factory=list)
+
+
 SYSTEM_PROMPT = (
     "你是一名资深猎头助理。用户会给你一段从网页抓取的 Markdown 正文，"
     "来源可能是候选人的 LinkedIn 主页、简历、职位描述或公司页面。\n\n"
@@ -266,6 +285,28 @@ _SCHEMA_JSON = json.dumps(CandidateProfile.model_json_schema(), ensure_ascii=Fal
 JSON_OUTPUT_INSTRUCTION = (
     "\n\n输出要求：只输出一个 JSON 对象，不要用 markdown 代码块包裹，不要输出任何解释或额外文字。"
     "字段结构如下（缺失字段用空字符串或空数组，严禁编造）：\n" + _SCHEMA_JSON
+)
+
+# ---- 搜索结果列表页（粗筛清单）----
+
+LIST_SYSTEM_PROMPT = (
+    "你是一名资深猎头助理。用户给你一段从招聘网站「人才搜索结果列表页」抓取的 Markdown，"
+    "里面是一批候选人卡片（猎聘 / BOSS 直聘等人才搜索结果）。\n\n"
+    "请把每个候选人卡片提取成一条记录。规则：\n"
+    "1. 只提取原文真实出现的信息，严禁编造或猜测；缺失字段留空。\n"
+    "2. 页面上的筛选器、排序、分页、广告、运营位、功能按钮、平台提示都不是候选人，全部忽略。\n"
+    "3. 每条记录的字段：name 姓名（保留原文写法，如「李先生」「张女士」）；title 当前职位；company 当前公司；"
+    "location 城市；work_years 工作年限；degree 学历；salary 薪资（当前或期望，按原文标注）；"
+    "status 求职状态或活跃度（如有）；keywords 该卡片上出现的技术/行业关键词（最多 6 个）；"
+    "note 一句话概括该候选人的亮点或明显缺口（只基于原文，没有可写的就留空）。\n"
+    "4. 同一人只保留一条；无法确认是候选人卡片的内容直接跳过。\n"
+    "5. 按列表页原有顺序输出，不要排序、不要筛选、不要评价推荐。"
+)
+
+_LIST_SCHEMA_JSON = json.dumps(ScreenList.model_json_schema(), ensure_ascii=False)
+LIST_JSON_INSTRUCTION = (
+    "\n\n输出要求：只输出一个 JSON 对象，不要用 markdown 代码块包裹，不要输出任何解释或额外文字。"
+    '结构为 {"items": [...]}，每项字段如下（缺失字段用空字符串或空数组，严禁编造）：\n' + _LIST_SCHEMA_JSON
 )
 
 
@@ -401,6 +442,35 @@ def structure(markdown: str, max_retries: int = 3) -> CandidateProfile:
     raise LLMError(f"结构化失败（已重试 {max_retries} 次）：{last_err}", "error")
 
 
+def structure_list(markdown: str, max_retries: int = 3) -> ScreenList:
+    """调用 LLM 把搜索结果列表页解析为粗筛清单；解析失败自动重试。"""
+    messages = [
+        {"role": "system", "content": LIST_SYSTEM_PROMPT + LIST_JSON_INSTRUCTION},
+        {"role": "user", "content": markdown},
+    ]
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            text = _chat_completion(messages)
+        except LLMError as e:
+            if e.kind in ("auth", "rate"):
+                raise
+            last_err = e
+            time.sleep(1.5)
+            continue
+        if not text:
+            last_err = LLMError("LLM 未返回内容", "error")
+            time.sleep(1.5)
+            continue
+        try:
+            return ScreenList.model_validate(parse_json_lenient(text))
+        except ValueError as e:
+            last_err = e
+            time.sleep(1.5)
+            continue
+    raise LLMError(f"列表解析失败（已重试 {max_retries} 次）：{last_err}", "error")
+
+
 # ---------------------------------------------------------------------------
 # 渲染 Markdown 档案 + 文件保存
 # ---------------------------------------------------------------------------
@@ -532,6 +602,63 @@ def build_filename(p: CandidateProfile) -> str:
     else:
         base = f"{ts}-{p.page_type or 'other'}"
     return base + ".md"
+
+
+def _cell(s) -> str:
+    """markdown 表格单元格：压平换行、转义竖线。"""
+    return str(s or "").replace("\n", " ").replace("|", "｜").strip()
+
+
+def render_list_markdown(items: list[ListEntry], url: str, captured_at: str) -> str:
+    lines = [
+        "---",
+        "类型: 搜索列表粗筛",
+        f"来源: {url}",
+        f"抓取时间: {captured_at}",
+        f"人数: {len(items)}",
+        "---",
+        "",
+        "# 搜索结果粗筛清单",
+        "",
+        "| # | 姓名 | 现职位 | 公司 | 城市 | 年限 | 学历 | 薪资 | 关键词 | 备注 |",
+        "|--:|:--|:--|:--|:--|:--|:--|:--|:--|:--|",
+    ]
+    for i, it in enumerate(items, 1):
+        lines.append(
+            "| " + " | ".join(_cell(x) for x in [
+                i, it.name or "?", it.title, it.company, it.location,
+                it.work_years, it.degree, it.salary,
+                "、".join(it.keywords)[:80], it.note,
+            ]) + " |"
+        )
+    lines += [
+        "",
+        ("> 用法：把本文件发给 Claude（如「按 XX 案件粗筛这份清单，挑出值得细抓的」），"
+        "或人工挑 3–5 人回平台打开详情页细抓。"),
+        "",
+    ]
+    return "\n".join(lines).strip() + "\n"
+
+
+def build_list_filename(payload: dict) -> str:
+    ts = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    title = sanitize_filename(payload.get("title") or "")[:40]
+    base = f"{ts}-列表粗筛" + (f"-{title}" if title else "")
+    return base + ".md"
+
+
+def save_list_file(content: str, filename: str) -> str:
+    out = os.path.join(CONFIG["output_dir"], "_lists")
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, filename)
+    base, ext = os.path.splitext(filename)
+    i = 2
+    while os.path.exists(path):
+        path = os.path.join(out, f"{base}-{i}{ext}")
+        i += 1
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    return path
 
 
 def save_file(content: str, filename: str) -> str:
@@ -730,6 +857,10 @@ class Handler(BaseHTTPRequestHandler):
         raw_markdown = markdown[:max_chars]
         cleaned = clean_markdown(raw_markdown)
 
+        # 列表粗筛模式：搜索结果列表页 → 一张粗筛表，存 candidates/_lists/
+        if (payload.get("mode") or "").strip() == "list":
+            return self._handle_capture_list(payload, raw_markdown, cleaned, url, truncated)
+
         base_url, _model, api_key = get_llm_settings()
         if not api_key or not base_url:
             # 模式 B：未配置 Key → 存原文 + 待结构化提示包，不调 LLM
@@ -769,6 +900,44 @@ class Handler(BaseHTTPRequestHandler):
             "path": path,
             "name": profile.name,
             "page_type": profile.page_type,
+            "truncated": truncated,
+        })
+
+    def _handle_capture_list(self, payload: dict, raw_markdown: str, cleaned: str, url: str, truncated: bool):
+        """搜索结果列表页 → LLM 解析为粗筛清单 → 存 candidates/_lists/。"""
+        base_url, _model, api_key = get_llm_settings()
+        if not api_key or not base_url:
+            raw_path = self._save_raw(payload, raw_markdown)
+            print(f"[Hunter] 未配置 Key，列表模式仅存原文 {os.path.basename(raw_path)}")
+            return self._send_json({
+                "ok": True,
+                "mode": "raw",
+                "message": "未配置 API Key，已保存列表页原文；把该文件发给 Claude 即可粗筛",
+                "raw_path": raw_path,
+                "truncated": truncated,
+            })
+        try:
+            screen = structure_list(cleaned)
+        except LLMError as e:
+            raw_path = self._save_raw(payload, raw_markdown)
+            status = {"auth": 401, "rate": 429, "connection": 502}.get(e.kind, 500)
+            return self._send_json({"error": str(e), "raw_path": raw_path}, status)
+        except Exception as e:  # noqa: BLE001
+            return self._send_json({"error": f"列表解析失败: {e}"}, 500)
+
+        captured_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        content = render_list_markdown(screen.items, url, captured_at)
+        filename = build_list_filename(payload)
+        path = save_list_file(content, filename)
+        if CONFIG.get("save_raw"):
+            self._save_raw(payload, raw_markdown)
+        print(f"[Hunter] 已保存粗筛清单 {filename}  ({len(screen.items)} 人)")
+        return self._send_json({
+            "ok": True,
+            "mode": "list",
+            "filename": filename,
+            "path": path,
+            "count": len(screen.items),
             "truncated": truncated,
         })
 
