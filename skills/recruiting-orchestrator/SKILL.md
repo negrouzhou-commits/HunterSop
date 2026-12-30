@@ -156,7 +156,7 @@ python3 skills/match-scorer/scripts/match_gate_check.py candidates/_lists/_<前�
 | **账号级 Agent 检测（2026-12-27 新增，最高级）** | `risk.json` 的 `agent_flag: true` | **所有 hlc 命令全部阻塞**（search/resume/greet/login） | **仅人工解除：官网正常使用≥1天 + `hlc risk --clear --confirm-agent-flag`；普通 `--clear` 会被拒绝** |
 
 **铁律**：
-- **账号日总量软顶 25 次访问**（search+翻页+resume+greet 合计；台账 #4/#7/#8 三案实证真实触发线 ≈30 次，2026-12-30 #8 升级）——到顶即停；**搜索日不做大批细抓**；大批细抓（>20 份）拆两日，断点续跑不重抓。
+- **账号日总量分两档（台账 #8 确立，2026-12-30 用户修正：不搞一刀切软顶）**：**风控敏感期**（验证码/agent_flag/账号异常后 **3 天内**）账号日访问合计 ≤25、搜索与大批细抓不叠加、大批细抓拆日；**常态日不设 25 顶**——触发的是**批量机器模式**（纯自动化、无人工浏览穿插、堆叠）不是量；常态日＝人工浏览穿插 + 错峰 + 不 force。`max_daily_activity=300` 硬上限不变。
 - **禁止 `--force` 跳过节奏**——它只跳过"提醒"，不跳过"平台看到的行为"。
 - **API 模式（`hlc resume --api`）仍走同一套节奏**——不开页面但请求照样发，猎聘照样记账。
 - **细抓并发 ≤3**——再高就撞 `resume_min_interval_s`（30s），worker 会排队空转。
