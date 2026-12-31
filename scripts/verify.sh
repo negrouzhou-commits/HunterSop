@@ -69,7 +69,7 @@ echo "=============================================="
 # "No module named pytest"。
 if should_run tests; then
   echo ""
-  echo "── [1/4] hunter-cli 单元测试 ─────────────────"
+  echo "── [1/6] hunter-cli 单元测试 ─────────────────"
   if [ ! -x "$HLC_PY" ]; then
     record "hunter-cli unit tests" 1 "找不到 $HLC_PY —— 先跑 setup.sh 或重建 venv"
   else
@@ -88,7 +88,7 @@ fi
 # 这是「痛点 6：少犯同样错」的落地——把约定下沉成机器检查。
 if should_run lint; then
   echo ""
-  echo "── [2/4] skill 一致性 lint ───────────────────"
+  echo "── [2/6] skill 一致性 lint ───────────────────"
   OUT=$("$PY" scripts/skill_lint.py 2>&1)
   RC=$?
   if [ $RC -eq 0 ]; then
@@ -108,7 +108,7 @@ fi
 # 拿旧数据卡现在的流水线没有意义。可用 VERIFY_DATE=YYYY-MM-DD 指定别的日期。
 if should_run search && [ "$QUICK" -eq 0 ]; then
   echo ""
-  echo "── [3/4] 搜索回执闸门 ───────────────────────"
+  echo "── [3/6] 搜索回执闸门 ───────────────────────"
   VD="${VERIFY_DATE:-$(date '+%Y-%m-%d')}"
   RECEIPTS=$(ls candidates/_lists/${VD}_*hlc搜索*.json 2>/dev/null | grep -v '^$' || true)
   if [ -z "$RECEIPTS" ]; then
@@ -133,7 +133,7 @@ fi
 # 插件自动更新后如果软链断了、或 preset 被覆盖层冲掉，这里会报出来。
 if should_run wiring; then
   echo ""
-  echo "── [4/4] 跨 harness skill 接线 ───────────────"
+  echo "── [4/6] 跨 harness skill 接线 ───────────────"
   WIRE_ERR=""
   # a) Claude Code 侧软链
   if [ ! -L "$REPO_ROOT/.claude/skills" ]; then
@@ -182,7 +182,7 @@ fi
 #      同日第二起事故：repo wrapper 被覆盖成 exec 自己 → zsh 自旋烧 CPU，批处理全挂）。
 if should_run ids; then
   echo ""
-  echo "── [5/5] 细抓 id 契约 ────────────────────────"
+  echo "── [5/6] 细抓 id 契约 ────────────────────────"
   OUT=$("$PY" scripts/check_resume_ids_contract.py 2>&1)
   RC=$?
   if [ $RC -eq 0 ]; then

@@ -9,6 +9,11 @@
   5. 关键跨文件引用: orchestrator 要求「触达弹药」→ 模板里必须有；「搜索回执」→ 模板里必须有
   6. 脚本里硬编码 /Users/<别人>/ 路径（2026-12-29 agnix 扫描发现：check_regression.py 的
      语料指向原作者机器，本机全部跳过，回归空转无人察觉）→ WARN 提醒核实
+  7. doc-drift 红旗短语（2026-12-30 两周复盘确立，见 docs/audit/retro-20261215-1230.md）：
+     权威文档里出现已被代码推翻的口径即 ERROR。起因：12-29 审计修完 4 处「30-90s」，
+     12-30 v2 修订又在别处留旧口径（SKILL 写「API 风控面最小」与终裁相反、「300 次/天」
+     实为 150、「并发 3-4」铁律 ≤3）——同类漂移两次出现，按纪律升级为机器检查。
+     注意：否定式引用用 en-dash（如「不是固定 30–90s 区间」）不会命中。
 
 用法: python3 scripts/skill_lint.py
 退出码: 0 = 无 error（可以有 warning）；1 = 有 error。
@@ -121,6 +126,34 @@ def main():
                 relf = sf.relative_to(REPO)
                 warnings.append(f"[foreign-path] {relf}: 硬编码 /Users/{um}/（非本机用户 {cur_user}），"
                                 f"跨机器必失效——若是语料/基线路径，改成 RESUME_CORPUS_DIR 类环境变量")
+
+    # 检查 7：doc-drift 红旗短语（2026-12-30 两周复盘确立）。范围 = 权威文档
+    # （CLAUDE.md / 手册 / README / INSTALL / WorkBuddy 手册 / skills/**/SKILL.md）。
+    # docs/audit/ 与 案件/ 不在范围内（历史记录合法引用旧口径）。
+    drift_files = [REPO / "CLAUDE.md", REPO / "Hunter-工作流手册.md",
+                   REPO / "README.md", REPO / "INSTALL.md",
+                   REPO / "docs/WorkBuddy-使用手册.md"] + [f for f in files]
+    drift_patterns = [
+        ("30-90s", "细抓间隔口径已改「最小间隔30s+随机补齐」（hlc resume.py: resume_min_interval_s=30）"),
+        ("风控面最小", "v2 终裁（D-20261230-01 规则④）：API 模式是孤立 XHR、L4 异常面比页面模式更大——批量默认页面模式，API 限单发补漏"),
+        ("300 次/天", "账号日总量硬顶已改 150（activity.py: max_daily_activity 默认 150），且走分档（敏感期 ≤25 / 爬坡 20-30-40）"),
+        ("150-300/天", "账号日总量已分档（敏感期 ≤25 / 常态爬坡 20-30-40，硬顶 150）"),
+        ("并发3-4", "细抓并发 ≤3（再高撞 resume_min_interval_s 30s，worker 排队空转）"),
+        ("并发 3-4", "细抓并发 ≤3（再高撞 resume_min_interval_s 30s，worker 排队空转）"),
+        ("四门禁", "verify 门禁已是 6 条（tests/lint/search/wiring/ids/offlimits）"),
+        ("四条门禁", "verify 门禁已是 6 条（tests/lint/search/wiring/ids/offlimits）"),
+    ]
+    for df in drift_files:
+        if not df.exists():
+            continue
+        try:
+            dtext = df.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for pat, why in drift_patterns:
+            if pat in dtext:
+                rel_disp = df.relative_to(REPO) if df.is_relative_to(REPO) else df
+                errors.append(f"[doc-drift] {rel_disp}: 「{pat}」—— {why}")
 
     print(f"SKILL.md files: {len(files)}")
     for e in errors:

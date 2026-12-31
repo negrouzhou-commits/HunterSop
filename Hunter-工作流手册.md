@@ -2,7 +2,7 @@
 
 > 一份照着跑的说明书。给「人 + Agent」一起看：人负责决策，Agent 负责取证和产出。
 >
-> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁，macOS/Linux）与 `scripts/verify.py`（Windows 等无 bash 环境用，同一套四门禁）。
+> 写于 2026-12-25。配套：`CLAUDE.md`（机器读的约定）、`scripts/verify.sh`（收尾门禁，macOS/Linux）与 `scripts/verify.py`（Windows 等无 bash 环境用，同一套六门禁）。
 
 ---
 
@@ -103,9 +103,9 @@ hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 
 **细抓并发**（151 人串行 3h → 并发 ~20min；跨平台 2026-12-28 起）：
 ```bash
-python3 scripts/resume_batch_parallel.py <ids文件> <并发3-4> <前缀>   # Windows 用 py -3
+python3 scripts/resume_batch_parallel.py <ids文件> <并发≤3> <前缀>   # Windows 用 py -3
 ```
-N worker 取模分片、启动错峰、每 worker 独立随机间隔 5–15s、断点续跑 + 三校验 + STOP 文件风控联动。
+N worker 取模分片、启动错峰、每 worker 独立随机间隔 10–15s（外层兜底，hlc 内部 ≥30s 节奏为主）、断点续跑 + 三校验 + STOP 文件风控联动。
 
 **风控熔断**：`state/risk.json` 记录本地停止，人工核验后 `hlc risk --clear`。
 
@@ -139,7 +139,7 @@ triage 标签用默认五个，写进每个 issue 文件的 `Status:` 行；doma
 配置文件在 `docs/agents/{issue-tracker,triage-labels,domain}.md`，`CLAUDE.md` 的 `## Agent skills` 段有索引。
 
 **为什么日常不主动用它们**：日常没有「跨会话、要拆工单」的大活，
-而纪律 enforcement 已经有 `scripts/verify.sh` 四条门禁 + `skill_lint.py` + `search_gate_check.py` 在做，
+而纪律 enforcement 已经有 `scripts/verify.sh` 六条门禁 + `skill_lint.py` + `search_gate_check.py` 在做，
 **功能上重叠**。真出现「一个活要跨 3 个以上 session、多文件、得拆成可独立验收的工单」的时候再用。
 
 ### 4.1 流水线选择
@@ -218,15 +218,17 @@ triage 标签用默认五个，写进每个 issue 文件的 `Status:` 行；doma
 ```bash
 bash scripts/verify.sh              # 全部门禁
 bash scripts/verify.sh --quick      # 跳过需真实数据的项
-bash scripts/verify.sh --only tests # 单跑某一项（tests|lint|search|wiring）
+bash scripts/verify.sh --only tests # 单跑某一项（tests|lint|search|wiring|ids|offlimits）
 ```
 
 | 门禁 | 检查什么 | 失败意味着 |
 |:--|:--|:--|
 | 1 tests | `hunter-cli` 单元测试（`unittest discover`，**不是 pytest**） | 代码改坏了 |
-| 2 lint | skill frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径 | skill 坏了或不同步 |
+| 2 lint | skill frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径 / **doc-drift 红旗短语** | skill 坏了、不同步或口径漂移 |
 | 3 search | 当天 `hlc search` 回执：翻页够不够、有没有停在验证码页、公司定向带没带 | **搜索质量不合格，要重搜** |
-| 4 wiring | `.claude/skills` 软链 + DSH vendor + profile preset 覆盖 | 跨 harness 接线断了 |
+| 4 wiring | `.claude/skills` 软链 + DSH vendor + profile preset 覆盖 + sop 分发仓健康 | 跨 harness 接线断了 |
+| 5 ids | 细抓 id 契约（行格式/序号纯数字）+ hlc wrapper 双入口 `--version` 冒烟 | ids 契约断裂 / wrapper 自旋 |
+| 6 offlimits | 候选池现职 vs 案件档案「客户关联与禁挖名单」 | 池里有命中禁挖名单未摘牌的人 |
 
 **规则：写完代码自认为「好了」不算好，`verify.sh` 退出码 0 才算好。**
 

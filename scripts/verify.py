@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Hunter 统一验收门禁（跨平台版，macOS / Linux / Windows）。
 
-与 verify.sh 同一套四门禁，bash 不可用的环境（Windows 原生）用本脚本：
+与 verify.sh 同一套六门禁，bash 不可用的环境（Windows 原生）用本脚本：
     python scripts/verify.py              # 跑全部门禁
     python scripts/verify.py --quick      # 只跑快的（跳过需要真实数据的门禁）
-    python scripts/verify.py --only tests # 只跑某一门禁（tests|lint|search|wiring）
+    python scripts/verify.py --only tests # 只跑某一门禁（tests|lint|search|wiring|ids|offlimits）
 
 退出码: 0 = 全绿；1 = 有门禁失败；2 = 参数错误。
 
@@ -52,7 +52,7 @@ def find_hlc_python() -> Path | None:
 
 
 def gate_tests() -> None:
-    print("\n── [1/4] hunter-cli 单元测试 ─────────────────")
+    print("\n── [1/6] hunter-cli 单元测试 ─────────────────")
     hlc_py = find_hlc_python()
     if not hlc_py:
         record("hunter-cli unit tests", False,
@@ -75,7 +75,7 @@ def gate_tests() -> None:
 
 
 def gate_lint() -> None:
-    print("\n── [2/4] skill 一致性 lint ───────────────────")
+    print("\n── [2/6] skill 一致性 lint ───────────────────")
     r = subprocess.run([PY, str(REPO_ROOT / "scripts" / "skill_lint.py")],
                        capture_output=True, text=True, cwd=str(REPO_ROOT))
     out = (r.stdout or "") + (r.stderr or "")
@@ -93,7 +93,7 @@ def gate_lint() -> None:
 def gate_search(quick: bool) -> None:
     if quick:
         return
-    print("\n── [3/4] 搜索回执闸门 ───────────────────────")
+    print("\n── [3/6] 搜索回执闸门 ───────────────────────")
     vd = os.environ.get("VERIFY_DATE") or time.strftime("%Y-%m-%d")
     lists = REPO_ROOT / "candidates" / "_lists"
     receipts = sorted(lists.glob(f"{vd}_*hlc搜索*.json"))
@@ -112,7 +112,7 @@ def gate_search(quick: bool) -> None:
 
 
 def gate_wiring() -> None:
-    print("\n── [4/4] 跨 harness skill 接线 ───────────────")
+    print("\n── [4/6] 跨 harness skill 接线 ───────────────")
     problems: list[str] = []
     # a) Claude Code 侧 .claude/skills —— POSIX 要求软链；Windows 允许真目录/junction
     cs = REPO_ROOT / ".claude" / "skills"

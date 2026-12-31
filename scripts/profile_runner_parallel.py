@@ -21,6 +21,7 @@ import glob
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 
@@ -55,6 +56,52 @@ def _load_env(path: str) -> None:
         k, v = k.strip(), v.strip().strip('"').strip("'")
         if k and k not in os.environ:
             os.environ[k] = v
+
+
+def _require_env() -> None:
+    """凭据硬校验（2026-12-30 两周复盘 R1/R3）：env 缺凭据时在启动前炸出来，
+    不许静默跑空批——三环案 --env 指错文件曾 14/14 全败（nginx HTML 错误页）才被发现。"""
+    has_key = bool(os.environ.get('ANTHROPIC_API_KEY'))
+    has_gateway = (bool(os.environ.get('ANTHROPIC_BASE_URL'))
+                   and bool(os.environ.get('ANTHROPIC_AUTH_TOKEN')))
+    if not (has_key or has_gateway):
+        print('ERROR: 缺少 API 凭据——--env 文件不存在或没写全。'
+              '需要 ANTHROPIC_API_KEY，或 ANTHROPIC_BASE_URL+ANTHROPIC_AUTH_TOKEN（三环案教训：'
+              'env 路径抄错会静默跑空整批，先核对文件再跑）', file=sys.stderr)
+        sys.exit(2)
+
+
+def _preflight(model: str, timeout: int = 30) -> None:
+    """最小 API 预检（2026-12-30 三环案教训③：批量前先一发最小请求验网关）。
+    402=欠费、504/HTML=网关不对——当场炸出，不许 14/14 全败后才发现。"""
+    import json as _json
+    import urllib.error
+    import urllib.request
+    base = os.environ.get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com').rstrip('/')
+    url = base + '/v1/messages'
+    token = os.environ.get('ANTHROPIC_AUTH_TOKEN')
+    key = os.environ.get('ANTHROPIC_API_KEY')
+    headers = {'content-type': 'application/json', 'anthropic-version': '2023-06-01'}
+    if token:
+        headers['Authorization'] = f'Bearer {token}'
+    elif key:
+        headers['x-api-key'] = key
+    body = _json.dumps({'model': model, 'max_tokens': 1,
+                        'messages': [{'role': 'user', 'content': 'ping'}]}).encode()
+    req = urllib.request.Request(url, data=body, headers=headers, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            _log(f'preflight ✓ {url} (HTTP {resp.status})')
+    except urllib.error.HTTPError as e:
+        detail = (e.read() or b'')[:200].decode('utf-8', 'replace')
+        print(f'ERROR: preflight 失败 HTTP {e.code} {url}\n  {detail}\n'
+              f'  402=欠费；404/HTML=网关不对或模型名错——先修 --env/--model 再批量'
+              f'（三环案教训③）。跳过预检用 --no-preflight。', file=sys.stderr)
+        sys.exit(2)
+    except Exception as e:  # noqa: BLE001
+        print(f'ERROR: preflight 连不上 {url}: {type(e).__name__}: {e}'
+              f'——先修 env/网络再批量（跳过用 --no-preflight）。', file=sys.stderr)
+        sys.exit(2)
 
 
 def rids_with_profile(pattern: str = 'candidates/*.md') -> set:
@@ -114,16 +161,21 @@ def main() -> None:
     ap.add_argument('--timeout', type=int, default=240, help='单份超时秒（默认 240）')
     ap.add_argument('--env', default='server/.env', help='env 文件（默认 server/.env）')
     ap.add_argument('--glob', default='candidates/*.md', help='已结构化判定的 md glob')
+    ap.add_argument('--no-preflight', action='store_true',
+                    help='跳过批量前的最小 API 预检（默认开）')
     args = ap.parse_args()
 
     _load_env(args.env)
+    _require_env()
+    if not args.no_preflight:
+        _preflight(args.model)
 
     done_rids = rids_with_profile(args.glob)
     todo = [t for t in sorted(glob.glob(f'{TXT}/*.txt')) if txt_rid(t) not in done_rids]
     _log(f'todo {len(todo)} (已结构化 {len(done_rids)} rid, workers={args.workers}, model={args.model})')
     if not todo:
         _log('DONE: nothing to do')
-        return
+        return 0
 
     fails = []
     total = len(todo)
@@ -150,7 +202,12 @@ def main() -> None:
     _log(f'DONE: 成功 {total - len(fails)}/{total}，失败 {len(fails)}，耗时 {elapsed:.0f}s ({elapsed/max(total-len(fails),1):.0f}s/份)')
     if fails:
         _log(f'fails={fails}')
+    if len(fails) == total:
+        # 零产出=失败（2026-12-30 两周复盘 R1）：全败不许退出码 0 静默溜走
+        _log('ERROR: 本批全失败——先看 fails 与 preflight/网关，查清根因再重试，不要盲目重跑', file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

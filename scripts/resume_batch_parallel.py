@@ -10,9 +10,9 @@
     （含 TargetClosedError/Connection closed/Browser closed——Chrome 渲染进程崩了
      继续发请求只会空转烧配额）
   - 成功即 closetab（只关自己的 rid，多进程安全）
-  - ⚠️ hlc resume 自带节奏（resume_pace.json：30-90s 随机间隔 + 每日 150 上限 +
-    冷却 + 账号总量 300 上限）；并发数建议 ≤3，本脚本的 10-15s sleep 是兜底
-    （hlc 内部 sleep 会叠加）
+  - ⚠️ hlc resume 自带节奏（resume_pace.json：最小间隔 30s+随机补齐 + 每日 150 上限 +
+    冷却；账号日总量走 activity 分档闸门——敏感期 ≤25 / 常态爬坡档，硬顶 150）；
+    并发数建议 ≤3，本脚本的 10-15s sleep 是兜底（hlc 内部 sleep 会叠加）
   - API 模式更省：不开标签页、不驻留不滚动，但仍走同一套节奏（resume_pace.json）
 
 用法:
@@ -247,6 +247,11 @@ def main() -> int:
     print(f"== 完成: valid {ok}/{len(rows)}"
           f"（STOP={'yes' if stop_file.exists() else 'no'}）；"
           f"不足的直接重跑本脚本断点续抓", flush=True)
+    if ok == 0 and rows:
+        # 零产出=失败（2026-12-30 两周复盘 R1）：全零不许退出码 0 静默溜走
+        print("ERROR: 本批 0 份有效——全是失败/跳过。先查上面的失败原因"
+              "（风控 STOP / hlc 挂起 / ids 契约），查清根因再断点续跑，不要盲目重试", file=sys.stderr)
+        return 1
     return 0
 
 

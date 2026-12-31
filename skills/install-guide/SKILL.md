@@ -65,7 +65,7 @@ metadata:
 5. skills 接线（按宿主）：
    - **Claude Code**：仓库内 `.claude/skills` 软链已带（mac/Linux 软链、Windows 用 `mklink /J .claude\skills ..\skills` 建 junction）。
    - **WorkBuddy 等其它宿主**：把 `skills/` 整目录拷进宿主的 skill 安装根目录即可，无软链依赖；WorkBuddy 用户的完整使用手册在仓库 `docs/WorkBuddy-使用手册.md`（纯插件流 + skills 流两条路线，装好后把手册路径告诉用户）。
-6. 向用户明示三件事：① 平台风控记在其本人账号上（agent_flag 一旦触发全自动化停用，只能人工网页操作）；② `hlc` 所有节奏（搜索 15s/40 次、细抓 30-90s/150 次、招呼 120-300s/50 次、账号总量 150-300/天）**禁止 `--force` 跳过**；③ 每日配额多案共用，跨案统筹。
+6. 向用户明示三件事：① 平台风控记在其本人账号上（agent_flag 一旦触发全自动化停用，只能人工网页操作）；② `hlc` 所有节奏（搜索 15s/40 次、细抓最小间隔 30s+随机补齐/150 次、招呼 120-300s/50 次、账号日总量分档：敏感期 ≤25 / 常态爬坡 20-30-40、硬顶 150）**禁止 `--force` 跳过**；③ 每日配额多案共用，跨案统筹。
 
 ## 3. 装好后的验证清单（全平台跑一遍）
 
@@ -73,7 +73,7 @@ metadata:
 py -3 scripts\verify.py --quick   # Windows（或 python3 scripts/verify.py）
 bash scripts/verify.sh --quick    # macOS / Linux
 ```
-四条门禁里 tests/lint/wiring 必须过；search 门禁 `--quick` 跳过属正常（本轮没跑过搜索）。
+六条门禁里 tests/lint/wiring 必须过；search 门禁 `--quick` 跳过属正常（本轮没跑过搜索）。
 
 ## 4. 已知坑（安装期就拦下）
 

@@ -39,6 +39,7 @@ node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
 **日常只用两条流水线**：
 
 - **内部接缝同样「先查能力再动手」（2026-12-30 三环案 4 起堵点总结）**：给工具喂数据前先读它的解析器（ids/文件名/格式约定，脚本头注释里写着）；为工具产文件前先 `ls` 一个真实样例。速查文档是提示不是事实——**运行时才是事实**。工具静默跳过（converted 0 / 空回执 / 退出码 0 的零产出）一律当失败处理。
+- **数值口径以运行时为准，改口径必须当次全仓清旧值（2026-12-30 两周复盘确立，见 `docs/audit/retro-20261215-1230.md`）**：凡改 hlc 默认值/节奏/阈值/规则方向，同一次提交里必须 `grep -rn` 旧口径清完 CLAUDE.md、手册、`skills/`、README/INSTALL 再算完——12-29 审计修完 4 处旧间隔口径，12-30 v2 修订又在 SKILL 留下与终裁方向相反的 API 风险声明等 7 处；同类漂移两犯，已升 skill_lint check 7（doc-drift 红旗短语）机器拦截。历史性引用旧口径时改写措辞或用 en-dash，别让 lint 误当断言。
 - **提交墙（2026-12-30 用户要求，hooks 实现；同日加 ruff 层）**：`git commit` / `git push` / `push_sop.py` 提交前自动跑三层质量检测——① py_compile 改动 .py ② **ruff 增量静态检查**（只查改动文件，规则 F/E9/B 抓真 bug 不抓风格；规则取向参考 mirdan 的 AI-slop/安全清单，依赖不引入）③ hunter-cli 全量单测，共 ~13s，红则 deny——`scripts/commit_quality_gate.py` + `.claude/settings.json`（本机 harness 配置，其他机器照脚本头注释配；ruff 装 hunter-cli/.venv）。
 
 - **A 小改动（单会话）**：`/mattpocock-skills:grill-with-docs` → `/mattpocock-skills:implement` → `bash scripts/verify.sh`。
@@ -58,16 +59,18 @@ node scripts/sync_dsh_preset.mjs     # 重生成 profile 的 preset 覆盖
 
 ```bash
 bash scripts/verify.sh              # 全部门禁；--quick 跳过需真实数据的项（macOS/Linux）
-bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wiring）
+bash scripts/verify.sh --only tests # 单跑某一门禁（tests|lint|search|wiring|ids|offlimits）
 python3 scripts/verify.py           # 跨平台版（Windows 原生用这个；参数同上）
 ```
 
 - 门禁 1 `hunter-cli` 单元测试：`cd hunter-cli && ./.venv/bin/python -m unittest discover -s tests`
   （**注意：`.venv` 里没有 pytest，`pytest tests/` 会报 `No module named pytest`**）
-- 门禁 2 skill 一致性 lint：`python3 scripts/skill_lint.py`（frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径）
+- 门禁 2 skill 一致性 lint：`python3 scripts/skill_lint.py`（frontmatter / 死引用 / 跨文件契约 / 用户级一致性 / 硬编码他人路径 / doc-drift 红旗短语）
 - 门禁 3 搜索回执闸门：`python3 scripts/search_gate_check.py candidates/_lists/<日期>_*hlc搜索*.json`
   （默认只校验当天回执；`VERIFY_DATE=YYYY-MM-DD` 可指定别的日期）
-- 门禁 4 跨 harness skill 接线：`.claude/skills` 软链 + `~/.dsh/vendor-skills` + profile preset 覆盖
+- 门禁 4 跨 harness skill 接线：`.claude/skills` 软链 + `~/.dsh/vendor-skills` + profile preset 覆盖 + sop 分发仓健康
+- 门禁 5 细抓 id 契约：`python3 scripts/check_resume_ids_contract.py` + hlc wrapper 双入口 `--version` 冒烟（防自旋/坏链）
+- 门禁 6 off-limits 禁挖：`python3 scripts/offlimits_check.py --case <档案>`（候选池 vs 案件档案「客户关联与禁挖名单」）
 
 **规则**：写完代码自认为「好了」不算好，`verify.sh` 退出码 0 才算好。改坏了自己修，别让门禁替你将就。
 
