@@ -105,6 +105,10 @@ class LinkedinUrnTest(unittest.TestCase):
         self.assertIn("currentCompany=%5B%2210053643%22%5D", u)
         self.assertIn("page=2", u)
 
+    def test_url_builder_with_past_company(self):
+        u = linkedin.build_people_search_url("合规", "102890883", "F,S", "10053643", past_company_urn="10581233", page=2)
+        self.assertIn("pastCompany=%5B%2210581233%22%5D", u)
+
     def test_run_search_rejects_unmapped_city_before_navigation(self):
         config.LINKEDIN_DEFAULTS["search"]["geo_urns"] = {}
         r = linkedin.run_search("合规", city="深圳")

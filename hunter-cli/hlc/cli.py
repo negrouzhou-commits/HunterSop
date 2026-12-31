@@ -116,6 +116,8 @@ def main(argv=None) -> int:
                            help="职级筛选器（Entry/Associate/Senior/Director/Executive）；需 Sales Navigator")
     p_lsearch.add_argument("--function", default=None,
                            help="职能筛选器（如 Engineering/Marketing/Sales）；需 Sales Navigator")
+    p_lsearch.add_argument("--past-company", default=None,
+                           help="过往公司 facet：同 company_urns 映射")
     p_lsearch.add_argument("--pages", type=int, default=1,
                            help="翻页页数（默认 1 页=10 卡；count_dom≥10 或 hint_pages 提示未尽必须 --pages 2~3，硬闸门同猎聘）")
     p_lsearch.add_argument("--keep-open", action="store_true", default=False,
@@ -228,6 +230,7 @@ def main(argv=None) -> int:
             r = linkedin_mod.run_search(args.keyword, city=args.city, company=args.company,
                                         network=args.network, years=args.years,
                                         seniority=args.seniority, function=args.function,
+                                        past_company=args.past_company,
                                         pages=args.pages,
                                         force=args.force, keep_open=args.keep_open)
             _emit(r, args.json)

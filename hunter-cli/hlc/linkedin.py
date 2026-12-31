@@ -105,6 +105,7 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
                             years: Optional[str] = None,
                             seniority: Optional[str] = None,
                             function: Optional[str] = None,
+                            past_company_urn: Optional[str] = None,
                             page: int = 1) -> str:
     """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。
 
@@ -112,6 +113,7 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
     - `years`: 需 Sales Navigator 支持，免费版可能无效（阶段二实测验证）
     - `seniority`: Entry/Associate/Senior/Director/Executive（需 Sales Navigator）
     - `function`: 职能分类（需 Sales Navigator）
+    - `past_company_urn`: 过往公司 URN（需已在 config/hlinkedin.json company_urns 建映射）
     """
     params = [f"keywords={quote_plus(keywords)}"]
     if geo_urn:
@@ -120,6 +122,8 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
         params.append(f"network=%5B%22{network.replace(',', '%2C')}%22%5D")
     if company_urn:
         params.append(f"currentCompany=%5B%22{company_urn}%22%5D")
+    if past_company_urn:
+        params.append(f"pastCompany=%5B%22{past_company_urn}%22%5D")
     if years:
         # LinkedIn years 参数格式：yearsMin=5&yearsMax=10 或类似
         # 实测后填入正确格式
@@ -286,6 +290,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                years: Optional[str] = None,
                seniority: Optional[str] = None,
                function: Optional[str] = None,
+               past_company: Optional[str] = None,
                pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
     """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
 
@@ -322,6 +327,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         requested.append(f"geoUrn={geo_urn}({city})")
     if company:
         requested.append(f"currentCompany={company_urn}({company})")
+    if past_company:
+        requested.append(f"pastCompany={resolve_company_urn(past_company)}({past_company})")
     if net:
         requested.append(f"network={net}")
     if years:
@@ -359,8 +366,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
             "LinkedIn 账号基线比猎聘更敏感（方案 §4），明日恢复或 --force 风险自负。"
         )
 
-    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, page=1)
-    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, page)
+    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, past_company, page=1)
+    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, past_company, page)
     per_page = int(scfg.get("results_per_page", 10))
     max_pages = max(1, min(int(pages), 10))
     dom_cards: list[dict] = []
