@@ -208,38 +208,33 @@ def _collect_dom_cards(page, scfg: dict) -> list[dict]:
     """人搜结果卡抽取。选择器外置 config/hlinkedin.json search.card_selectors
     （真实页面盘点后更新——开源仓的选择器是职位页的，不能直接用，深读笔记 §0）。
 
-    卡片句柄：/in/<slug>（发现 7 前置：slug 是 LinkedIn 的稳定句柄，对应猎聘 res_id_encode）。
+    LinkedIn 实际 DOM：[role="list"] > [role="listitem"] > div > ... > a（/in/<slug>）
     """
     cards: list[dict] = []
-    for sel in scfg.get("card_selectors", []):
+    # LinkedIn 特有选择器：列表项直接是 .g1zkf6[role="listitem"]，包含完整文本和链接
+    linkedin_cards = page.locator('.g1zkf6[role="listitem"]')
+    n = min(linkedin_cards.count(), 50)
+    for i in range(n):
+        el = linkedin_cards.nth(i)
         try:
-            loc = page.locator(sel)
-            n = min(loc.count(), 50)
-            for i in range(n):
-                el = loc.nth(i)
-                try:
-                    txt = el.inner_text(timeout=2000).strip()
-                except Exception:  # noqa: BLE001, S112
-                    continue
-                if not (txt and 30 < len(txt) < 3000):
-                    continue
-                card = {"text": txt}
-                # 句柄抽取：卡内任意 /in/<slug> 链接
-                try:
-                    href = el.locator("a[href*='/in/']").first.get_attribute("href", timeout=1500)
-                except Exception:  # noqa: BLE001
-                    href = None
-                if href:
-                    m = re.search(r"/in/([A-Za-z0-9._%-]+)", href)
-                    if m:
-                        slug = m.group(1)
-                        card["slug"] = slug
-                        card["profile_url"] = f"https://www.linkedin.com/in/{slug}/"
-                cards.append(card)
-            if cards:
-                break
+            txt = el.inner_text(timeout=2000).strip()
         except Exception:  # noqa: BLE001, S112
             continue
+        if not (txt and 30 < len(txt) < 3000):
+            continue
+        card = {"text": txt}
+        # 句柄抽取：从列表项内的任意链接找 /in/<slug>
+        try:
+            href = el.locator("a").first.get_attribute("href", timeout=1500)
+        except Exception:  # noqa: BLE001
+            href = None
+        if href:
+            m = re.search(r"/in/([A-Za-z0-9._%-]+)", href)
+            if m:
+                slug = m.group(1)
+                card["slug"] = slug
+                card["profile_url"] = f"https://www.linkedin.com/in/{slug}/"
+        cards.append(card)
     return cards
 
 
@@ -347,8 +342,13 @@ def run_search(keywords: str | None = None, city: str | None = None,
         page.on("dialog", on_dialog)
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         human_pause(cfg, 1.5)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
         # 拦截三层（发现 8→2→1 顺序）：host 校验在 captcha_check 内部已做
+        # 重定向检测：LinkedIn authwall/checkpoint/login 在 networkidle 后才落定
         cap_url = captcha_check(page)
         if cap_url:
             restricted = "/login-restriction" in (cap_url or "")
@@ -361,13 +361,8 @@ def run_search(keywords: str | None = None, city: str | None = None,
             risk.stop("search", f"LinkedIn 拦截页：{cap_url}")
             return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，"
                                           "人工在常驻浏览器核验后 `hlc risk --clear`。"}
-        if "/login" in (page.url or ""):
-            return {"ok": False, "error": "未登录：请先 `hlc --platform linkedin login`"}
-
-        try:
-            page.wait_for_load_state("networkidle", timeout=8000)
-        except Exception:  # noqa: BLE001, S110
-            pass
+        if "/login" in (page.url or "") or "/authwall" in (page.url or ""):
+            return {"ok": False, "error": "未登录或被 authwall 拦截（登录态失效/受限）：先 `hlc --platform linkedin login` 人工登录"}
 
         for pageno in range(1, max_pages + 1):
             if pageno > 1:
@@ -545,6 +540,12 @@ def run_profile(ref: str, force: bool = False) -> dict:
         page.on("dialog", on_dialog)
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         human_pause(cfg, 2.0)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        # 重定向检测：LinkedIn authwall/checkpoint/login 在 networkidle 后才落定
+        # （domcontentloaded 时 page.url 还是目标 URL，拦截路由要等重定向完成）
         cap_url = captcha_check(page)
         if cap_url:
             restricted = "/login-restriction" in (cap_url or "")
@@ -554,12 +555,8 @@ def run_profile(ref: str, force: bool = False) -> dict:
                 _note_throttle_backoff(cfg, None)
                 risk.stop("profile", f"LinkedIn 拦截页：{cap_url}")
             return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，人工核验。"}
-        if "/login" in (page.url or ""):
-            return {"ok": False, "error": "未登录或跳登录页（登录态失效）：先 `hlc --platform linkedin login`"}
-        try:
-            page.wait_for_load_state("networkidle", timeout=8000)
-        except Exception:  # noqa: BLE001, S110
-            pass
+        if "/login" in (page.url or "") or "/authwall" in (page.url or ""):
+            return {"ok": False, "error": "未登录或被 authwall 拦截（登录态失效/受限）：先 `hlc --platform linkedin login` 人工登录"}
 
         # 拟真阅读（对齐猎聘 resume：驻留 8-25s、1-3 次滚动、偶尔回滚）
         for _ in range(random.randint(1, 3)):

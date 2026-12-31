@@ -31,6 +31,17 @@ def cdp_port() -> int:
     return CDP_PORT_LINKEDIN if config.current_platform() == "linkedin" else CDP_PORT_LIEPIN
 
 
+def _ensure_platform_from_env() -> None:
+    """--serve 子进程没有继承 CLI 的 --platform 参数（进程内状态不跨进程）。
+
+    父进程 start() 把平台写进 HLC_PLATFORM 环境变量传给子进程；
+    子进程在 serve() 开头调本函数恢复平台上下文。
+    """
+    env_p = os.environ.get("HLC_PLATFORM", "").strip().lower()
+    if env_p and env_p != config.current_platform():
+        config.set_platform(env_p)
+
+
 def _daemon_file():
     return config.state_path("daemon.json")
 
@@ -83,7 +94,7 @@ def start() -> dict:
     subprocess.Popen(
         [sys.executable, "-m", "hlc.daemon", "--serve"],
         start_new_session=True, stdout=log, stderr=log,
-        env={**os.environ, "HLC_CDP_PORT": str(port)},
+        env={**os.environ, "HLC_CDP_PORT": str(port), "HLC_PLATFORM": config.current_platform()},
     )
     for _ in range(20):  # 最多等 20s 起端口
         time.sleep(1)
@@ -121,6 +132,7 @@ def restart() -> dict:
 
 def serve() -> int:
     """守护主体：独立进程运行；拉起 Chrome 并守到它退出。"""
+    _ensure_platform_from_env()  # 平台上下文跨进程恢复（--platform 不传环境变量）
     chrome = find_system_chrome()
     if not chrome:
         print("未找到系统 Chrome", file=sys.stderr)

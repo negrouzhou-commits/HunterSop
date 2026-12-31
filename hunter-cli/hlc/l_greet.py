@@ -144,6 +144,10 @@ def run_greet(ref: str, message: str | None, wait_s: int = 300, force: bool = Fa
     with browser.open_browser("greet") as (page, _ctx):
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         human_pause(cfg, 2.5)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
         cap_url = captcha_check(page)
         if cap_url:
             restricted = "/login-restriction" in (cap_url or "")
@@ -160,8 +164,8 @@ def run_greet(ref: str, message: str | None, wait_s: int = 300, force: bool = Fa
             print("⛔ 处理完成后才可用 `hlc risk --clear` 解除（不会自动恢复）。", file=sys.stderr)
             print("=" * 62 + "\n", file=sys.stderr)
             return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，人工核验后 `hlc risk --clear`。"}
-        if "/login" in (page.url or ""):
-            return {"ok": False, "error": "未登录或跳登录页（登录态失效）：先 `hlc --platform linkedin login`"}
+        if "/login" in (page.url or "") or "/authwall" in (page.url or ""):
+            return {"ok": False, "error": "未登录或被 authwall 拦截（登录态失效/受限）：先 `hlc --platform linkedin login` 人工登录"}
         try:
             page.wait_for_load_state("networkidle", timeout=8000)
         except Exception:  # noqa: BLE001, S110

@@ -6,9 +6,7 @@
   "results_per_page": 10,
   "max_results": 1000,
   "card_selectors": [
-   "li.reusable-search__result-container",
-   "div.entity-result__item",
-   ".reusable-search__result-container"
+   ".g1zkf6[role=\"listitem\"]"
   ],
   "next_page_selectors": [
    "button[aria-label='Next']",
