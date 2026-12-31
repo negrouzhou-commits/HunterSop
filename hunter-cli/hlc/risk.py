@@ -32,10 +32,33 @@ def stop(command: str, message: str) -> None:
 def guard(command: str) -> None:
     st = status()
     if st.get("blocked"):
+        if st.get("account_restricted"):
+            raise RiskBlocked(
+                "账号被平台受限（identity verification），任何登录都解不了（2026-12-31 深读笔记发现 3）。"
+                "只能人工在本机浏览器去平台官网处理验证，平台解除后 `hlc risk --clear` 恢复。"
+            )
         raise RiskBlocked(
             f"自动化已被本地停止记录阻止（{st.get('command')} @ {st.get('stopped_at')}）。"
             f"人工核验后用 `hlc risk --clear` 清除。清除只是本地确认，不代表平台解除限制。"
         )
+
+
+def stop_account_restricted(command: str, message: str) -> None:
+    """LinkedIn 账号受限专用停止记录（深读笔记发现 3）。
+
+    与普通 stop 的区别：account_restricted=true → guard 的提示改走「仅人工」路径，
+    任何重新登录都解不了（对应猎聘 agent_flag 的仅人工解除纪律）。
+    """
+    config.write_state_json(
+        RISK_FILE,
+        {
+            "blocked": True,
+            "account_restricted": True,
+            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "command": command,
+            "message": message,
+        },
+    )
 
 
 def clear(confirm_agent_flag: bool = False) -> dict:
@@ -50,6 +73,14 @@ def clear(confirm_agent_flag: bool = False) -> dict:
             "不可用普通 --clear 解除。\n"
             "解除条件：(1) 在猎聘官网人工确认无异常并正常使用 ≥ 1 天；"
             "(2) 确认后用 `hlc risk --clear --confirm-agent-flag` 手动解除。\n"
+            "在此之前所有自动化命令保持阻塞。"
+        )
+    if st.get("account_restricted") and not confirm_agent_flag:
+        raise RiskBlocked(
+            "该停机态为账号受限标记（account_restricted=true，LinkedIn identity verification），"
+            "任何登录都解不了，不可用普通 --clear 解除。\n"
+            "解除条件：(1) 人工在本机浏览器去平台官网完成身份验证并确认账号可用；"
+            "(2) 确认后用 `hlc risk --clear --confirm-agent-flag` 手动解除（同 agent_flag 口径）。\n"
             "在此之前所有自动化命令保持阻塞。"
         )
     config.write_state_json(RISK_FILE, {"blocked": False})

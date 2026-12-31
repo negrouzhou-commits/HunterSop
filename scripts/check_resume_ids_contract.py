@@ -28,6 +28,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RID_RE = re.compile(r"^[0-9A-Za-z]{20,}$")
+# LinkedIn slug 句柄（2026-12-31 双平台，深读笔记：/in/<slug> 是 LinkedIn 的 res_id 对应物）；
+# LinkedIn ids 行走「linkedin:」前缀标记，rid 段是 slug（3+ 位，含 . _ - %）
+LINKEDIN_SLUG_RE = re.compile(r"^[A-Za-z0-9._%-]{3,}$")
+LINKEDIN_PREFIX = "linkedin:"
 
 
 def check_file(path: Path, draft_rids=None) -> list[str]:
@@ -54,6 +58,23 @@ def check_file(path: Path, draft_rids=None) -> list[str]:
             errors.append(f"{path.name}:{n} 分段少于 3（期望 rid|seq|desc）")
             continue
         rid = parts[0]
+        # LinkedIn 行（2026-12-31 双平台）：linkedin:<slug>|seq|desc——slug 段单独校验
+        if rid.startswith(LINKEDIN_PREFIX):
+            slug = rid[len(LINKEDIN_PREFIX):]
+            if not LINKEDIN_SLUG_RE.match(slug):
+                errors.append(
+                    f'{path.name}:{n} LinkedIn slug 段「{slug[:20]}…」不匹配 ^[A-Za-z0-9._%-]{{3,}}$'
+                    f"（长度 {len(slug)}）→ 底稿核对（cards[].slug）"
+                )
+            if slug in seen_rids:
+                errors.append(f"{path.name}:{n} slug 与第 {seen_rids[slug]} 行重复 → 删除重复行")
+            seen_rids[slug] = n
+            if draft_rids is not None and rid not in draft_rids:
+                errors.append(
+                    f'{path.name}:{n} slug「{slug[:20]}…」在全部 LinkedIn 搜索底稿中不存在 → '
+                    f"句柄抄坏。修复：用 hlc_resume_ids.py gen 重出清单（需加 slug 支持），禁止手拼"
+                )
+            continue
         if not RID_RE.match(rid):
             errors.append(
                 f'{path.name}:{n} rid 段「{rid[:8]}…」不匹配 ^[0-9A-Za-z]{{20,}}$'
@@ -83,7 +104,7 @@ def main() -> int:
         print("NO_FILES: 未找到 *细抓ids*.txt（无细抓任务时属正常）")
         return 0
     all_errors: list[str] = []
-    # R3 数据源：全部底稿 JSON 的 resume_id / encodeResId
+    # R3 数据源：全部底稿 JSON 的 resume_id / encodeResId / slug
     draft_rids: set[str] = set()
     for fp in glob(str(REPO / "candidates/_lists/**/*.json"), recursive=True):
         try:
@@ -97,6 +118,9 @@ def main() -> int:
                     v = str(c.get(k) or "")
                     if len(v) >= 20:
                         draft_rids.add(v)
+                v = str(c.get("slug") or "")  # LinkedIn 底稿句柄（R3 同款值核对）
+                if v:
+                    draft_rids.add("linkedin:" + v)
     for f in files:
         if not f.exists():
             all_errors.append(f"{f}: 文件不存在")

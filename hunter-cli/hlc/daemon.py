@@ -20,10 +20,19 @@ from . import config
 from .browser import find_system_chrome
 
 CDP_PORT = int(os.environ.get("HLC_CDP_PORT", "8799"))
+# 双平台端口分离（2026-12-31 方案阶段一①）：同机可同时跑两个平台的常驻浏览器，
+# 各用各的 profile 与登录态；HLC_CDP_PORT 环境变量仍可覆盖（--serve 子进程传递用）。
+CDP_PORT_LIEPIN = CDP_PORT
+CDP_PORT_LINKEDIN = int(os.environ.get("HLC_CDP_PORT_LINKEDIN", "8798"))
+
+
+def cdp_port() -> int:
+    """当前平台的 CDP 端口（liepin=8799 / linkedin=8798）。"""
+    return CDP_PORT_LINKEDIN if config.current_platform() == "linkedin" else CDP_PORT_LIEPIN
 
 
 def _daemon_file():
-    return config.STATE_DIR / "daemon.json"
+    return config.state_path("daemon.json")
 
 
 def _port_open(port: int) -> bool:
@@ -53,7 +62,7 @@ def status() -> dict:
     except Exception:  # noqa: BLE001
         f.unlink(missing_ok=True)
         return {"running": False}
-    ok = _pid_alive(info.get("daemon_pid")) and _port_open(info.get("port", CDP_PORT))
+    ok = _pid_alive(info.get("daemon_pid")) and _port_open(info.get("port", cdp_port()))
     if not ok:
         f.unlink(missing_ok=True)  # 残局清理：Chrome 被关/守护被杀
         return {"running": False, "stale_cleaned": True}
@@ -69,20 +78,21 @@ def start() -> dict:
     if not chrome:
         return {"ok": False, "error": "未找到系统 Chrome/Chromium/Edge"}
     config.PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    log = open(config.STATE_DIR / "daemon.log", "ab")  # noqa: SIM115  # 交给子进程的长期日志句柄
+    log = open(config.state_path("daemon.log"), "ab")  # noqa: SIM115  # 交给子进程的长期日志句柄
+    port = cdp_port()
     subprocess.Popen(
         [sys.executable, "-m", "hlc.daemon", "--serve"],
         start_new_session=True, stdout=log, stderr=log,
-        env={**os.environ, "HLC_CDP_PORT": str(CDP_PORT)},
+        env={**os.environ, "HLC_CDP_PORT": str(port)},
     )
     for _ in range(20):  # 最多等 20s 起端口
         time.sleep(1)
-        if _port_open(CDP_PORT):
+        if _port_open(port):
             break
     cur = status()
     if cur.get("running"):
-        return {"ok": True, "message": f"常驻浏览器已启动（端口 {CDP_PORT}，窗口保持打开，登录一次长期复用）", **cur}
-    return {"ok": False, "error": "守护进程未能在 20s 内就绪，查看 state/daemon.log"}
+        return {"ok": True, "message": f"常驻浏览器已启动（端口 {port}，平台 {config.current_platform()}，窗口保持打开，登录一次长期复用）", **cur}
+    return {"ok": False, "error": "守护进程未能在 20s 内就绪，查看 state/<platform>/daemon.log"}
 
 
 def stop() -> dict:
@@ -116,19 +126,21 @@ def serve() -> int:
         print("未找到系统 Chrome", file=sys.stderr)
         return 1
     cfg = config.load_config()
+    port = cdp_port()
     args = [
         chrome,
         f"--user-data-dir={config.PROFILE_DIR}",
-        f"--remote-debugging-port={CDP_PORT}",
+        f"--remote-debugging-port={port}",
         "--start-maximized",
         "--no-first-run",
         "--no-default-browser-check",
         cfg.get("base_url", "https://h.liepin.com/"),
     ]
-    print(f"[daemon] 启动 Chrome：端口 {CDP_PORT}，profile={config.PROFILE_DIR}", file=sys.stderr)
+    print(f"[daemon] 启动 Chrome：端口 {port}，平台 {config.current_platform()}，profile={config.PROFILE_DIR}", file=sys.stderr)
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _daemon_file().write_text(json.dumps({
-        "daemon_pid": os.getpid(), "chrome_pid": proc.pid, "port": CDP_PORT,
+        "daemon_pid": os.getpid(), "chrome_pid": proc.pid, "port": port,
+        "platform": config.current_platform(),
         "started_at": datetime.now().isoformat(timespec="seconds"),
     }))
     print(f"[daemon] Chrome pid={proc.pid}；关闭窗口即守护退出", file=sys.stderr)

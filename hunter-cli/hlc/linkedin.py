@@ -1,0 +1,627 @@
+"""LinkedIn 人搜 + 个人页细抓（2026-12-31 双平台化阶段一②③）。
+
+设计输入：docs/LinkedIn开源深读笔记_2026-12-31.md（九条发现），实现时逐条对照其
+「后续动作挂钩」节。核心纪律：
+- 发现 4（最大姿势陷阱）：geoUrn/currentCompany 只认数字 URN，明文被平台静默忽略
+  返回全量——本模块在参数层拒绝明文（映射表查不到直接报错不导航），
+  回执记 requested/applied facets 供 search_gate_check 对账（猎聘 12-30 静默失挂教训的平移）；
+- 发现 6：人搜每页 10 卡、结果上限 1000；空页判断双条件（卡数<10 且指纹/URL 正常）；
+- 发现 1/9：429/999 节流证据由 browser._install_linkedin_throttle_listener 收集，
+  回执带 throttle_events 字段——「成功但已被盯上」的轮次必须可见；
+- 触发即停：challenge/受限/节流一律 risk.stop，不做自动重试（防御侧哲学）。
+
+回执字段对齐 search_gate_check 消费契约：keyword/company/pages_fetched/count_dom/
+hint_pages/applied_filters/requested_filters/url/page_title（platform 字段新加）。
+"""
+
+import json
+import random
+import re
+import time
+from datetime import datetime
+from urllib.parse import quote_plus
+
+from . import activity, browser, config, risk
+from .browser import captcha_check, human_pause, linkedin_throttle_check
+
+PACE_FILE = "search_pace.json"  # 与猎聘 search 同名不同账本（state/<platform>/ 分账）
+NETWORK_TOKENS = ("F", "S", "O")  # 发现 5：F=一度 S=二度 O=三度+
+SLUG_RE = re.compile(r"^/in/([A-Za-z0-9._%-]{3,})/?$")
+
+
+class UrnValidationError(ValueError):
+    """facet 参数不是数字 URN 且映射表查不到——拒绝导航（发现 4）。"""
+
+
+# ---------------------------------------------------------------- URN 解析
+
+def _urn_map() -> dict:
+    """读 config/hlinkedin.json 的 search.geo_urns / company_urns（中文名→数字 URN）。
+
+    映射表由真实页面盘点产出（搜索城市/公司后从结果 URL 摘 geoUrn/currentCompany 值）。
+    """
+    cfg = config.load_config()
+    scfg = cfg.get("search", {})
+    return {
+        "geo": dict(scfg.get("geo_urns") or {}),
+        "company": dict(scfg.get("company_urns") or {}),
+    }
+
+
+def resolve_geo_urn(city: str | None) -> str | None:
+    """城市明文 → 数字 geoUrn。数字直接过；明文查映射表；查不到 raise（发现 4：拒绝导航）。"""
+    if not city:
+        return None
+    c = str(city).strip()
+    if c.isdigit():
+        return c
+    urn = _urn_map()["geo"].get(c)
+    if not urn:
+        raise UrnValidationError(
+            f"城市 {city!r} 没有数字 geoUrn（LinkedIn 对明文地名静默忽略、返回全量结果——"
+            f"深读笔记发现 4）。修复：在 config/hlinkedin.json 的 search.geo_urns 补 "
+            f"\"{c}\": \"<数字URN>\"（真实搜索一次该城市后从结果 URL 的 geoUrn= 摘出）。"
+        )
+    return str(urn)
+
+
+def resolve_company_urn(company: str | None) -> str | None:
+    """公司明文 → 数字 company URN。同上（发现 4：SAP=1111 式的数字 id）。"""
+    if not company:
+        return None
+    c = str(company).strip()
+    if c.isdigit():
+        return c
+    urn = _urn_map()["company"].get(c)
+    if not urn:
+        raise UrnValidationError(
+            f"公司 {company!r} 没有数字 company URN（LinkedIn 对明文公司名静默忽略——发现 4）。"
+            f"修复：config/hlinkedin.json 的 search.company_urns 补 \"{c}\": \"<数字URN>\"。"
+        )
+    return str(urn)
+
+
+def validate_network(network: str | None) -> str | None:
+    """network facet token 校验（发现 5）：F/S/O 逗号分隔；非法直接报错不导航。"""
+    if not network:
+        return None
+    toks = [t.strip().upper() for t in str(network).split(",") if t.strip()]
+    bad = [t for t in toks if t not in NETWORK_TOKENS]
+    if bad:
+        raise UrnValidationError(
+            f"network 非法 token {bad}（合法：{'/'.join(NETWORK_TOKENS)}，发现 5）。"
+            f"非法 token 会被 LinkedIn 忽略并返回全量结果。"
+        )
+    return ",".join(toks)
+
+
+# ---------------------------------------------------------------- URL builder
+
+def build_people_search_url(keywords: str, geo_urn: str | None = None,
+                            network: str | None = None,
+                            company_urn: str | None = None, page: int = 1) -> str:
+    """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。"""
+    params = [f"keywords={quote_plus(keywords)}"]
+    if geo_urn:
+        params.append(f"geoUrn=%5B%22{geo_urn}%22%5D")   # JSON 列表编码 ["urn"]
+    if network:
+        params.append(f"network=%5B%22{network.replace(',', '%2C')}%22%5D")
+    if company_urn:
+        params.append(f"currentCompany=%5B%22{company_urn}%22%5D")
+    if page and page > 1:
+        params.append(f"page={page}")
+    return "https://www.linkedin.com/search/results/people/?" + "&".join(params)
+
+
+# ---------------------------------------------------------------- 节奏（对齐猎聘 search_pace）
+
+def _pace_state(today: str) -> dict:
+    st = config.read_state_json(PACE_FILE, {}) or {}
+    if st.get("date") != today:
+        st["date"] = today
+        st["search_streak"] = 0
+        st["cooldown_until"] = 0
+        st["backoff_level"] = 0
+    st.setdefault("search_streak", 0)
+    st.setdefault("cooldown_until", 0)
+    st.setdefault("backoff_level", 0)
+    return st
+
+
+def _pace_before_search(cfg: dict, force: bool) -> None:
+    """与猎聘 search._pace_before_search 同构：预算闸门 → 账号总量闸门 → 冷却 → 长歇。
+
+    纪律平移（方案 §4）：L1 解药是预算不是隐身；领英前 2 周爬坡期日总量 ≤15（方案建议值，
+    用户可用 budget 覆盖档位）。
+    """
+    pace = cfg.get("pace", {})
+    today = datetime.now().strftime("%Y-%m-%d")
+    st = _pace_state(today)
+    now = time.time()
+
+    budget_cap, cap_basis = activity.effective_cap()
+    act_total = activity.total()
+    if act_total >= budget_cap:
+        hint = (f"今日账号总量已达 {act_total} 次（当档上限 {budget_cap}，{cap_basis}），hlc 停止。"
+                f"溢出量走人工浏览+Hunter Capture 插件通道（用 `hlc activity --manual N` 记账）。")
+        if not force:
+            raise risk.RiskBlocked(hint)
+        print(f"⚠️ --force 越过当档预算：{hint} 风险自负", file=__import__("sys").stderr)
+
+    cooldown_until = float(st.get("cooldown_until", 0) or 0)
+    if cooldown_until > now:
+        remain = cooldown_until - now
+        if not force:
+            raise risk.RiskBlocked(
+                f"LinkedIn 节流退避冷却中：还需 {remain / 60:.0f} 分钟（上次 429/999 或 challenge）。"
+                "请等冷却结束；确认风险自负可加 --force。"
+            )
+        print(f"⚠️ --force 跳过节流退避（还剩 {remain / 60:.0f} 分钟），风险自负",
+              file=__import__("sys").stderr)
+
+    rest_every = int(pace.get("batch_rest_every", 3))
+    if rest_every > 0 and int(st.get("search_streak", 0)) >= rest_every:
+        rest = random.uniform(float(pace.get("batch_rest_min_s", 360)),
+                              float(pace.get("batch_rest_max_s", 720)))
+        print(f"连续搜索长歇：已连续 {st['search_streak']} 次，随机休息 {rest / 60:.1f} 分钟…",
+              file=__import__("sys").stderr)
+        if not force:
+            time.sleep(rest)
+        st["search_streak"] = 0
+        config.write_state_json(PACE_FILE, st)
+
+
+def _note_throttle_backoff(cfg: dict, retry_after: int | None) -> None:
+    """429/999/challenge 后进冷却：优先平台 Retry-After，否则本地退避（连续触发翻倍）。"""
+    today = datetime.now().strftime("%Y-%m-%d")
+    pace = cfg.get("pace", {})
+    lo = float(pace.get("captcha_backoff_min_s", 1800))
+    hi = float(pace.get("captcha_backoff_max_s", 3600))
+
+    def _up(st: dict) -> dict:
+        if st.get("date") != today:
+            st["date"] = today
+            st["search_streak"] = 0
+        level = int(st.get("backoff_level", 0)) + 1
+        st["backoff_level"] = level
+        local_min = min(lo * (2 ** min(level - 1, 2)), hi)
+        local_max = min(hi * (2 ** min(level - 1, 2)), hi * 2)
+        base_lo, base_hi = (retry_after, retry_after) if retry_after else (local_min, local_max)
+        st["cooldown_until"] = time.time() + random.uniform(base_lo, base_hi)
+        return st
+
+    config.update_state_json(PACE_FILE, _up, default={})
+
+
+def _note_search_success() -> None:
+    def _up(st: dict) -> dict:
+        st["search_streak"] = int(st.get("search_streak", 0)) + 1
+        st["backoff_level"] = max(0, int(st.get("backoff_level", 0)) - 1)
+        return st
+
+    config.update_state_json(PACE_FILE, _up, default={})
+
+
+# ---------------------------------------------------------------- 卡片抽取
+
+def _collect_dom_cards(page, scfg: dict) -> list[dict]:
+    """人搜结果卡抽取。选择器外置 config/hlinkedin.json search.card_selectors
+    （真实页面盘点后更新——开源仓的选择器是职位页的，不能直接用，深读笔记 §0）。
+
+    卡片句柄：/in/<slug>（发现 7 前置：slug 是 LinkedIn 的稳定句柄，对应猎聘 res_id_encode）。
+    """
+    cards: list[dict] = []
+    for sel in scfg.get("card_selectors", []):
+        try:
+            loc = page.locator(sel)
+            n = min(loc.count(), 50)
+            for i in range(n):
+                el = loc.nth(i)
+                try:
+                    txt = el.inner_text(timeout=2000).strip()
+                except Exception:  # noqa: BLE001, S112
+                    continue
+                if not (txt and 30 < len(txt) < 3000):
+                    continue
+                card = {"text": txt}
+                # 句柄抽取：卡内任意 /in/<slug> 链接
+                try:
+                    href = el.locator("a[href*='/in/']").first.get_attribute("href", timeout=1500)
+                except Exception:  # noqa: BLE001
+                    href = None
+                if href:
+                    m = re.search(r"/in/([A-Za-z0-9._%-]+)", href)
+                    if m:
+                        slug = m.group(1)
+                        card["slug"] = slug
+                        card["profile_url"] = f"https://www.linkedin.com/in/{slug}/"
+                cards.append(card)
+            if cards:
+                break
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return cards
+
+
+def _has_next_page(page, scfg: dict) -> bool:
+    """分页按钮探测（发现 6：人搜每页 10 卡；页码按钮 li.active 的下一个兄弟可用即有下一页）。
+
+    LinkedIn 用 button[aria-label='Next']（英文界面）/ aria-label 含「下一页」；选择器外置可配。
+    """
+    for sel in scfg.get("next_page_selectors") or [
+        "button[aria-label='Next']",
+        "button[aria-label*='下一页']",
+        ".artdeco-pagination__button--next",
+    ]:
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                b = loc.first
+                if b.is_visible(timeout=1500) and b.is_enabled(timeout=1500):
+                    return True
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return False
+
+
+# ---------------------------------------------------------------- 主流程
+
+def run_search(keywords: str | None = None, city: str | None = None,
+               company: str | None = None, network: str | None = None,
+               pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
+    """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
+
+    - 参数 URN 化（发现 4）：city/company 走映射表，查不到 UrnValidationError 直接报错；
+    - 无筛选器行概念：facets 全在 URL（geoUrn/network/currentCompany），applied_filters
+      记「参数名=值」供 gate check 对账；
+    - 回执带 platform="linkedin" + throttle_events（发现 9）。
+    """
+    cfg = config.load_config()
+    scfg = cfg.get("search", {})
+    if not keywords or not str(keywords).strip():
+        return {"ok": False, "error": "缺少搜索词（LinkedIn 人搜 keywords 必填；公司/城市是过滤 facet 不是搜索词）"}
+
+    # 发现 4：参数层 URN 校验（明文查不到 → 报错，不做导航）
+    try:
+        geo_urn = resolve_geo_urn(city)
+        company_urn = resolve_company_urn(company)
+        net = validate_network(network)
+    except UrnValidationError as e:
+        return {"ok": False, "error": str(e)}
+
+    requested = []
+    if city:
+        requested.append(f"geoUrn={geo_urn}({city})")
+    if company:
+        requested.append(f"currentCompany={company_urn}({company})")
+    if net:
+        requested.append(f"network={net}")
+
+    _pace_before_search(cfg, force)
+
+    # 节流：两次搜索最小间隔（默认 20s，linkedin pace 配置）
+    last = (config.read_state_json("last_search.json", {}) or {}).get("ts", 0)
+    min_iv = float(cfg.get("pace", {}).get("search_min_interval_s", 20))
+    if last and time.time() - last < min_iv:
+        wait = (min_iv - (time.time() - last)) * random.uniform(0.9, 1.5) + random.uniform(1, 6)
+        print(f"节流：距上次搜索太近，等待 {wait:.0f}s…", file=__import__("sys").stderr)
+        time.sleep(wait)
+
+    # 每日量控（L1：LinkedIn 风控同样看次数；默认上限 20 比猎聘保守——方案 §4 爬坡建议）
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    def _bump_count(c: dict) -> dict:
+        if c.get("date") != today:
+            c = {"date": today, "count": 0}
+        c["count"] = int(c.get("count", 0)) + 1
+        return c
+
+    counter = config.update_state_json("daily_search_count.json", _bump_count, default={})
+    cap = int(cfg.get("limits", {}).get("max_searches_per_day", 20))
+    activity.bump("search")
+    if counter["count"] > cap and not force:
+        raise risk.RiskBlocked(
+            f"今日 LinkedIn 已搜索/翻页 {counter['count']} 次（上限 {cap}），已硬性停止。"
+            "LinkedIn 账号基线比猎聘更敏感（方案 §4），明日恢复或 --force 风险自负。"
+        )
+
+    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, page=1)
+    per_page = int(scfg.get("results_per_page", 10))
+    max_pages = max(1, min(int(pages), 10))
+    dom_cards: list[dict] = []
+    seen_slugs: set = set()
+    pages_fetched = 0
+    final_url = url
+    title = ""
+
+    with browser.open_browser("search", keep_open=keep_open) as (page, _ctx):
+        alerts: list[str] = []
+
+        def on_dialog(dialog):
+            try:
+                alerts.append(f"[{dialog.type}] {dialog.message}")
+                dialog.dismiss()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        page.on("dialog", on_dialog)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        human_pause(cfg, 1.5)
+
+        # 拦截三层（发现 8→2→1 顺序）：host 校验在 captcha_check 内部已做
+        cap_url = captcha_check(page)
+        if cap_url:
+            restricted = "/login-restriction" in (cap_url or "")
+            if restricted:
+                risk.stop_account_restricted("search", f"账号受限路由：{cap_url}")
+                return {"ok": False,
+                        "error": f"LinkedIn 账号受限（identity verification）：{cap_url}。任何登录都解不了，"
+                                 "人工在本机浏览器处理验证后 `hlc risk --clear --confirm-agent-flag`。"}
+            _note_throttle_backoff(cfg, None)
+            risk.stop("search", f"LinkedIn 拦截页：{cap_url}")
+            return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，"
+                                          "人工在常驻浏览器核验后 `hlc risk --clear`。"}
+        if "/login" in (page.url or ""):
+            return {"ok": False, "error": "未登录：请先 `hlc --platform linkedin login`"}
+
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        for pageno in range(1, max_pages + 1):
+            if pageno > 1:
+                if not _has_next_page(page, scfg):
+                    print(f"已到末页，翻页提前结束（实际抓到 {pageno - 1} 页）", file=__import__("sys").stderr)
+                    break
+                # 下一页走 URL page= 参数（比点按钮稳；搜索词与 facets 不变）
+                page.goto(build_people_search_url(str(keywords).strip(), geo_urn, net,
+                                                  company_urn, page=pageno),
+                          wait_until="domcontentloaded", timeout=60000)
+                time.sleep(float(scfg.get("wait_results_s", 8)))
+                cap_url = captcha_check(page)
+                if cap_url:
+                    _note_throttle_backoff(cfg, None)
+                    risk.stop("search", f"翻页后 LinkedIn 拦截页：{cap_url}")
+                    return {"ok": False, "error": f"翻页后触发拦截页（{cap_url}）。今天停。"}
+                counter = config.update_state_json(
+                    "daily_search_count.json",
+                    lambda c: {**c, "count": int(c.get("count", 0)) + 1},
+                    default={"date": today, "count": 0})
+                activity.bump("search_pages")
+                if counter["count"] > cap:
+                    print(f"⚠️ 今日已加载 {counter['count']} 页（上限 {cap}）——翻页到此为止",
+                          file=__import__("sys").stderr)
+                    break
+            new_cards = _collect_dom_cards(page, scfg)
+            fresh = [c for c in new_cards if not (c.get("slug") and c["slug"] in seen_slugs)]
+            for c in fresh:
+                if c.get("slug"):
+                    seen_slugs.add(c["slug"])
+            dom_cards.extend(fresh)
+            pages_fetched = pageno
+            # 拟真：随机滚动 + 停留（对齐猎聘每页行为痕迹）
+            for _ in range(random.randint(2, 4)):
+                page.mouse.wheel(0, random.randint(300, 900))
+                time.sleep(random.uniform(0.8, 2.2))
+            time.sleep(random.uniform(1.5, 3.5))
+            if not fresh:
+                print(f"第 {pageno} 页无新增卡片，停止翻页", file=__import__("sys").stderr)
+                break
+
+        final_url = page.url
+        title = page.title()
+        cap_url = captcha_check(page)
+        if cap_url:
+            _note_throttle_backoff(cfg, None)
+            risk.stop("search", f"结果页最终被拦截：{cap_url}")
+            return {"ok": False, "error": f"结果页最终被拦截（{cap_url}）；本轮不做成功返回。今天停。"}
+
+    # 节流证据（发现 9）：成功的轮次也要记录「被 429/999 打过脸」的事实
+    throttle = linkedin_throttle_check(page)
+    throttle_events = []
+    if throttle.get("count"):
+        throttle_events.append({
+            "count": throttle["count"],
+            "statuses": throttle["statuses"],
+            "retry_after": throttle.get("retry_after"),
+            "paths": throttle.get("paths", []),
+        })
+        print(f"⚠️ 本轮 session 出现 {throttle['count']} 次 429/999（LinkedIn 节流信号）——"
+              f"已记入回执 throttle_events；下一轮前建议人工浏览打断机器模式",
+              file=__import__("sys").stderr)
+        _note_throttle_backoff(cfg, throttle.get("retry_after"))
+        risk.stop("search", f"LinkedIn 节流（429/999 ×{throttle['count']}）；Retry-After={throttle.get('retry_after')}")
+
+    config.write_state_json("last_search.json", {"ts": time.time(), "keyword": keywords, "company": company_urn})
+
+    hint_pages = ""
+    if pages_fetched == 1 and len(dom_cards) >= per_page:
+        hint_pages = (f"⚠️ 只抓了第 1 页且已满 {len(dom_cards)} 卡——后面大概率还有；"
+                      f"用 --pages 2~3 重搜覆盖更深")
+        print(hint_pages, file=__import__("sys").stderr)
+
+    source = "dom" if dom_cards else "none"
+    result = {
+        "ok": source != "none",
+        "platform": "linkedin",
+        "source": source,
+        "keyword": keywords,
+        "company": company_urn,
+        "network": net,
+        "applied_filters": requested,           # URL facets 实挂（参数层已保证 = requested）
+        "requested_filters": requested,
+        "url": final_url,
+        "page_title": title,
+        "pages_fetched": pages_fetched,
+        "count_api": 0,
+        "count_dom": len(dom_cards),
+        "dialogs": alerts,
+        "items": [],
+        "cards": dom_cards,
+        "throttle_events": throttle_events,     # 发现 9：隐形限流盲区从第一天补上
+        "hint": "" if dom_cards else "0 卡：先核 page_title/url 是否被重定向（发现 6：空页指纹与拦截难区分），再下业务结论",
+        "hint_pages": hint_pages,
+    }
+    result["saved_path"] = _save_lists(result, city=city)
+    if result.get("ok"):
+        _note_search_success()
+    return result
+
+
+def _save_lists(result: dict, city=None) -> str:
+    """结果存 candidates/_lists/（对齐猎聘命名惯例，前缀 hlcLinkedIn搜索 区分平台）。"""
+    try:
+        lists_dir = config.BASE_DIR.parent / "candidates" / "_lists"
+        lists_dir.mkdir(parents=True, exist_ok=True)
+        date = datetime.now().strftime("%Y-%m-%d")
+        slug = lambda s: re.sub(r"[\s,，、]+", "", str(s or ""))  # noqa: E731
+        label = result.get("keyword", "未命名")
+        if city:
+            label = f"{label}_{slug(city)}"
+        name = f"{date}_hlcLinkedIn搜索_{slug(label)}.json"
+        path = lists_dir / name
+        n = 2
+        while path.exists():
+            path = lists_dir / name.replace(".json", f"-{n}.json")
+            n += 1
+        payload = dict(result)
+        payload["saved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return str(path)
+    except Exception as e:  # noqa: BLE001
+        return f"保存失败：{type(e).__name__}: {e}"
+
+
+# ---------------------------------------------------------------- 个人页细抓（阶段一③）
+
+def parse_slug(ref: str) -> str:
+    """输入 URL 或裸 slug → slug。句柄纪律：/in/<slug> 是 LinkedIn 的 res_id_encode 对应物。"""
+    s = (ref or "").strip()
+    if "linkedin.com/in/" in s:
+        m = re.search(r"/in/([A-Za-z0-9._%-]+)", s)
+        if m:
+            return m.group(1)
+    if s.startswith("/in/"):
+        m = SLUG_RE.match(s)
+        if m:
+            return m.group(1)
+    if re.fullmatch(r"[A-Za-z0-9._%-]{3,}", s):
+        return s
+    raise ValueError(f"无法解析 LinkedIn 句柄：{ref!r}（支持 https://www.linkedin.com/in/<slug>/ 或裸 slug）")
+
+
+def run_profile(ref: str, force: bool = False) -> dict:
+    """LinkedIn 个人页细抓（阶段一③）：读 DOM 分 section 文本，对齐猎聘 run_resume 回执。
+
+    - 完整性标记（发现 7）：experience/education/skills 各区「Show more」展开；
+      展开按钮仍存在 = list_incomplete，回执带 section_errors；
+    - 三校验平移：非登录页 + 正文长度 >500 + url 含 slug；
+    - 产出 candidates/_raw/ 由上层批处理负责（同猎聘：hlc 只回执，落盘归批脚本）。
+    """
+    cfg = config.load_config()
+    slug = parse_slug(ref)
+    url = f"https://www.linkedin.com/in/{slug}/"
+
+    # 节奏：复用 search_pace 的冷却 + resume 最小间隔（linkedin pace.resume_min_interval_s）
+    _pace_before_search(cfg, force)
+    last = (config.read_state_json("last_profile.json", {}) or {}).get("ts", 0)
+    min_iv = float(cfg.get("pace", {}).get("resume_min_interval_s", 20))
+    if last and time.time() - last < min_iv:
+        wait = (min_iv - (time.time() - last)) + random.uniform(1, 5)
+        print(f"节流：距上次细抓太近，等待 {wait:.0f}s…", file=__import__("sys").stderr)
+        time.sleep(wait)
+
+    with browser.open_browser("profile", keep_open=True) as (page, _ctx):
+        alerts: list[str] = []
+
+        def on_dialog(dialog):
+            try:
+                alerts.append(f"[{dialog.type}] {dialog.message}")
+                dialog.dismiss()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+        page.on("dialog", on_dialog)
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        human_pause(cfg, 2.0)
+        cap_url = captcha_check(page)
+        if cap_url:
+            restricted = "/login-restriction" in (cap_url or "")
+            if restricted:
+                risk.stop_account_restricted("profile", f"账号受限路由：{cap_url}")
+            else:
+                _note_throttle_backoff(cfg, None)
+                risk.stop("profile", f"LinkedIn 拦截页：{cap_url}")
+            return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，人工核验。"}
+        if "/login" in (page.url or ""):
+            return {"ok": False, "error": "未登录或跳登录页（登录态失效）：先 `hlc --platform linkedin login`"}
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+        # 拟真阅读（对齐猎聘 resume：驻留 8-25s、1-3 次滚动、偶尔回滚）
+        for _ in range(random.randint(1, 3)):
+            page.mouse.wheel(0, random.randint(300, 900))
+            time.sleep(random.uniform(2.5, 7.0))
+        if random.random() < 0.5:
+            page.mouse.wheel(0, -random.randint(200, 600))
+            time.sleep(random.uniform(1.5, 3.5))
+
+        # 「Show all / 展开全部」按钮点按（发现 7：section 懒加载；上限可配防死循环）
+        max_expand = int(cfg.get("search", {}).get("max_expand_clicks", 8))
+        expanded = 0
+        section_errors: dict = {}
+        for sel in cfg.get("search", {}).get("expand_selectors") or [
+            "button[aria-expanded='false'][aria-label*='Show all']",
+            "button[aria-expanded='false'][aria-label*='显示全部']",
+        ]:
+            try:
+                loc = page.locator(sel)
+                n = min(loc.count(), max_expand)
+                for i in range(n):
+                    try:
+                        loc.nth(i).click(timeout=2000)
+                        expanded += 1
+                        time.sleep(random.uniform(0.8, 1.8))
+                    except Exception:  # noqa: BLE001, S112
+                        continue
+            except Exception:  # noqa: BLE001, S112
+                continue
+        if expanded == 0:
+            # 没点到展开按钮不判失败——轻量主页可能全量直出；标记待人工核
+            section_errors["expand"] = {"error_type": "no_expand_button_clicked",
+                                        "note": "未点到任何 Show all——若该页应有长列表，结果可能不完整"}
+
+        text = page.inner_text("body")
+        # 三校验（猎聘平移）：非登录页 + 长度 + slug 在 URL
+        is_login = "/login" in (page.url or "")
+        slug_ok = slug in (page.url or "")
+        if is_login or len(text) < 500 or not slug_ok:
+            return {"ok": False,
+                    "error": f"个人页校验失败：login={is_login}, text_len={len(text)}, slug_match={slug_ok}",
+                    "url": page.url, "title": page.title()}
+
+        config.write_state_json("last_profile.json", {"ts": time.time(), "slug": slug})
+        activity.bump("resume")  # 账号维度总量 +1（与 search 共账）
+        throttle = linkedin_throttle_check(page)
+        throttle_events = []
+        if throttle.get("count"):
+            throttle_events.append({"count": throttle["count"], "statuses": throttle["statuses"],
+                                    "retry_after": throttle.get("retry_after")})
+            _note_throttle_backoff(cfg, throttle.get("retry_after"))
+        return {
+            "ok": True,
+            "platform": "linkedin",
+            "url": page.url,
+            "title": page.title(),
+            "slug": slug,
+            "profile_url": f"https://www.linkedin.com/in/{slug}/",
+            "dialogs": alerts,
+            "text": text[:60000],
+            "expanded": expanded,
+            "section_errors": section_errors,
+            "throttle_events": throttle_events,
+            "source": "page",
+        }

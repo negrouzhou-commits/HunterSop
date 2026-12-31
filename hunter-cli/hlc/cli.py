@@ -8,6 +8,7 @@ import sys
 from . import __version__, risk
 from . import activity
 from . import browser as browser_mod
+from . import config
 from . import daemon as daemon_mod
 from . import greet as greet_mod
 from . import login as login_mod
@@ -39,8 +40,11 @@ def _emit(data: dict, as_json: bool) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="hlc", description="Hunter Liepin CLI — 猎头端 h.liepin.com 自动化（反检测、配置驱动）")
+    ap = argparse.ArgumentParser(prog="hlc", description="Hunter CLI — 猎头端平台自动化（liepin / linkedin 双平台，反检测、配置驱动）")
     ap.add_argument("--version", action="version", version=f"hlc v{__version__}")
+    # 双平台路由（2026-12-31 方案阶段一①）：默认 liepin，存量命令零改动兼容
+    ap.add_argument("--platform", default="liepin", choices=["liepin", "linkedin"],
+                    help="平台路由：liepin（默认）/ linkedin；state/profile/config 按平台分账")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
@@ -97,6 +101,25 @@ def main(argv=None) -> int:
     p_sniff = sub.add_parser("sniff", help="监听页面接口（逆向辅助）", parents=[common])
     p_sniff.add_argument("--url", default=None)
     p_sniff.add_argument("--duration", type=int, default=60)
+    # ---- LinkedIn 子命令（2026-12-31 阶段一；需 --platform linkedin 或独立默认走 linkedin）----
+    p_lsearch = sub.add_parser("l-search", help="LinkedIn 人搜（等价 --platform linkedin search）", parents=[common])
+    p_lsearch.add_argument("keyword", help="搜索关键词（必填；公司/城市是 facet 不是搜索词）")
+    p_lsearch.add_argument("--city", default=None,
+                           help="城市 facet：明文名须已在 config/hlinkedin.json geo_urns 建映射（LinkedIn 只认数字 URN，明文被静默忽略——发现 4）")
+    p_lsearch.add_argument("--company", default=None,
+                           help="现公司 facet：同上走 company_urns 映射")
+    p_lsearch.add_argument("--network", default=None,
+                           help="人脉度数 facet：F(一度)/S(二度)/O(三度+)，逗号多选，如 F,S（发现 5）")
+    p_lsearch.add_argument("--pages", type=int, default=1,
+                           help="翻页页数（默认 1 页=10 卡；count_dom≥10 或 hint_pages 提示未尽必须 --pages 2~3，硬闸门同猎聘）")
+    p_lsearch.add_argument("--keep-open", action="store_true", default=False,
+                           help="结果页抓完不关闭（人工复看工作台）")
+    p_lsearch.add_argument("--force", action="store_true", default=False,
+                           help="越过节奏/上限强行继续，风险自负")
+    p_lprofile = sub.add_parser("l-profile", help="LinkedIn 个人页细抓（等价 --platform linkedin profile）", parents=[common])
+    p_lprofile.add_argument("ref", help="个人页 URL（https://www.linkedin.com/in/<slug>/）或裸 slug")
+    p_lprofile.add_argument("--force", action="store_true", default=False,
+                            help="越过细抓节奏限制强行继续，风险自负")
     p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
     p_risk.add_argument("--clear", action="store_true")
     p_risk.add_argument("--confirm-agent-flag", action="store_true",
@@ -116,6 +139,11 @@ def main(argv=None) -> int:
 
     args = ap.parse_args(argv)
     try:
+        # 平台路由：--platform 全局参数 + l-* 前缀命令隐含 linkedin
+        if args.cmd.startswith("l-"):
+            config.set_platform("linkedin")
+        else:
+            config.set_platform(args.platform)
         if args.cmd == "login":
             _emit(login_mod.run_login(), args.json)
         elif args.cmd == "search":
@@ -183,6 +211,16 @@ def main(argv=None) -> int:
             _emit(greet_mod.run_greet(args.resume_id, args.message, args.wait, force=args.force), args.json)
         elif args.cmd == "sniff":
             _emit(sniff_mod.run_sniff(args.url, args.duration), args.json)
+        elif args.cmd == "l-search":
+            from . import linkedin as linkedin_mod
+            r = linkedin_mod.run_search(args.keyword, city=args.city, company=args.company,
+                                        network=args.network, pages=args.pages,
+                                        force=args.force, keep_open=args.keep_open)
+            _emit(r, args.json)
+            return 0 if r.get("ok") else 1
+        elif args.cmd == "l-profile":
+            from . import linkedin as linkedin_mod
+            _emit(linkedin_mod.run_profile(args.ref, force=args.force), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)

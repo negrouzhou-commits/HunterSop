@@ -27,7 +27,73 @@ def expand(argv):
 
 
 def receipt_fails(d: dict, require_company: bool = False) -> list:
-    """单份回执的 FAIL 清单（2026-12-30 抽出为纯函数，供单测）。"""
+    """单份回执的 FAIL 清单（2026-12-30 抽出为纯函数，供单测）。
+
+    2026-12-31 双平台：platform=linkedin 走 LinkedIn 分支（每页 10 卡、拦截路由、
+    throttle_events 提示），其余走猎聘逻辑（30 卡口径不变）。"""
+    if str(d.get("platform") or "").lower() == "linkedin":
+        return _linkedin_receipt_fails(d, require_company)
+    return _liepin_receipt_fails(d, require_company)
+
+
+def _linkedin_receipt_fails(d: dict, require_company: bool = False) -> list:
+    """LinkedIn 回执 FAIL 清单（深读笔记发现 2/4/6/9 的门禁化）。"""
+    pages = int(d.get("pages_fetched") or 0)
+    count = int(d.get("count_dom") or 0)
+    hint_pages = str(d.get("hint_pages") or "")
+    company = d.get("company")
+    fails = []
+    # 发现 6：每页 10 卡（vs 猎聘 30）
+    if pages < 2 and (count >= 10 or "只抓了第 1 页" in hint_pages or "还有" in hint_pages):
+        fails.append(
+            f"pages_fetched={pages}, count_dom={count} -> 未翻页（LinkedIn 每页 10 卡）；"
+            "必须 --pages 2~3 重搜"
+        )
+    if pages == 0:
+        fails.append("pages_fetched=0 -> 无有效抓取")
+    if require_company and not company:
+        fails.append("company=null -> 本轮要求公司定向但没带 --company（须数字 URN）")
+    # 发现 4：facet 静默失挂对账（requested vs applied；LinkedIn 参数层已保证挂上，
+    # 但门禁照查——回执字段漂移/手拼底稿都能当场抓住）
+    requested = d.get("requested_filters") or []
+    applied_keys = {str(a).split("=", 1)[0].strip() for a in (d.get("applied_filters") or [])}
+    for req in requested:
+        key = str(req).split("=", 1)[0].strip()
+        if key and key not in applied_keys:
+            fails.append(
+                f"requested facet 未挂上: {req!r}（applied={d.get('applied_filters')}）"
+                "-> 静默失挂（发现 4：LinkedIn 对非法 facet 静默忽略返回全量）"
+            )
+    final_url = str(d.get("url") or "")
+    # 发现 2：拦截路由清单（vs 猎聘 safe.liepin.com）
+    from urllib.parse import urlsplit
+    try:
+        path = (urlsplit(final_url).path or "").rstrip("/")
+    except ValueError:
+        path = ""
+    for route in ("/authwall", "/checkpoint", "/challenge", "/uas/login",
+                  "/uas/consumer-email-challenge", "/login"):
+        if path == route or path.startswith(route + "/"):
+            fails.append(
+                f"url={final_url[:80]!r} -> 最后停在 LinkedIn 拦截路由 {route}"
+                "（该底稿非完整搜索结果，必须判 FAIL）"
+            )
+            break
+    # 发现 9：隐形限流——成功轮次的 429/999 也要看见（不算 FAIL，但必须提示台账记录）
+    thr = d.get("throttle_events") or []
+    if thr:
+        fails.append(
+            f"throttle_events={len(thr)} 条（429/999 节流信号，Retry-After={thr[0].get('retry_after')}）"
+            "-> 本轮已被平台限流（即使命令成功）。处置：按风控事件台账当次记录 + 冷却后人工浏览打断机器模式。"
+            "（提示级：不阻断，但禁止无视）"
+        )
+    if d.get("ok") is False:
+        fails.append("ok=false -> 本轮搜索未成功")
+    return fails
+
+
+def _liepin_receipt_fails(d: dict, require_company: bool = False) -> list:
+    """猎聘回执 FAIL 清单（原逻辑原样，30 卡口径）。"""
     pages = int(d.get("pages_fetched") or 0)
     count = int(d.get("count_dom") or 0)
     hint_pages = str(d.get("hint_pages") or "")

@@ -1,0 +1,47 @@
+{
+ "base_url": "https://www.linkedin.com",
+ "login_url": "https://www.linkedin.com/login",
+ "search": {
+  "page": "https://www.linkedin.com/search/results/people/",
+  "results_per_page": 10,
+  "max_results": 1000,
+  "card_selectors": [
+   "li.reusable-search__result-container",
+   "div.entity-result__item",
+   ".reusable-search__result-container"
+  ],
+  "next_page_selectors": [
+   "button[aria-label='Next']",
+   "button[aria-label*='下一页']",
+   ".artdeco-pagination__button--next"
+  ],
+  "expand_selectors": [
+   "button[aria-expanded='false'][aria-label*='Show all']",
+   "button[aria-expanded='false'][aria-label*='显示全部']"
+  ],
+  "max_expand_clicks": 8,
+  "wait_results_s": 8,
+  "geo_urns": {},
+  "company_urns": {}
+ },
+ "pace": {
+  "min_delay_s": 1.0,
+  "max_delay_s": 2.5,
+  "search_min_interval_s": 20,
+  "batch_rest_every": 3,
+  "batch_rest_min_s": 360,
+  "batch_rest_max_s": 720,
+  "captcha_backoff_min_s": 1800,
+  "captcha_backoff_max_s": 3600,
+  "resume_min_interval_s": 20,
+  "greet_min_interval_s": 120
+ },
+ "limits": {
+  "max_interactive_logins_per_24h": 2,
+  "login_timeout_s": 180,
+  "max_searches_per_day": 20,
+  "max_resumes_per_day": 60,
+  "max_greets_per_day": 30,
+  "max_daily_activity": 150
+ }
+}

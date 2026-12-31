@@ -66,15 +66,102 @@ def find_system_chrome() -> str | None:
 
 
 def captcha_check(page):
-    """检测猎聘验证码/安全拦截页（safe.liepin.com … captcha…）。
+    """检测平台拦截页（按当前平台分流；2026-12-31 双平台化）。
 
+    猎聘：safe.liepin.com / captcha。
+    LinkedIn（深读笔记发现 2+8，顺序不可乱）：
+      ① host whole-match 校验（防 evil-linkedin.com / 代理劫持页误判成平台信号）；
+      ② 拦截路由 /login /authwall /checkpoint /challenge /uas/… /login-restriction。
     命中返回该 URL（调用方应 risk.stop 刹车并给明确报错），否则 None。
     注意：不自动跳过/绕过验证码——平台风控的正当响应是停，不是绕。
     """
     url = page.url or ""
+    if config.current_platform() == "linkedin":
+        if not _is_linkedin_host(url):
+            return None  # 不是 LinkedIn 域（如扩展页/空白页），不判拦截
+        from urllib.parse import urlsplit
+        path = (urlsplit(url).path or "").rstrip("/")
+        for route in _LINKEDIN_BLOCKER_PREFIXES:
+            if path == route or path.startswith(route + "/"):
+                return url
+        return None
     if "safe.liepin.com" in url or "captcha" in url.lower():
         return url
     return None
+
+
+# LinkedIn 拦截/认证路由前缀（深读笔记发现 2；含账号受限专用路由 /login/login-restriction）
+_LINKEDIN_BLOCKER_PREFIXES = (
+    "/login",                      # 含 /login/login-restriction（账号受限，见发现 3）
+    "/authwall",
+    "/checkpoint",
+    "/challenge",
+    "/uas/login",
+    "/uas/consumer-email-challenge",
+)
+
+# LinkedIn 域 whole-match 见 _is_linkedin_host（发现 8：evil-linkedin.com / linkedin.com.evil.test 都不能骗过）
+
+
+def _is_linkedin_host(url: str) -> bool:
+    """URL host 是否真为 linkedin.com 及其子域（whole-match，非子串）。"""
+    from urllib.parse import urlsplit
+    try:
+        host = (urlsplit(url).hostname or "").removesuffix(".").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return host == "linkedin.com" or host.endswith(".linkedin.com")
+
+
+def linkedin_throttle_check(page) -> dict:
+    """LinkedIn 节流证据（深读笔记发现 1+9）：session 级响应监听的 429/999 计数。
+
+    LinkedIn 用 429 与 999（Request denied，判定非人类流量）表达节流；带 Retry-After
+    头时读出秒数。本函数只读不罚——证据进回执 throttle_events 字段喂台账，
+    是否触发停机由调用方按「触发即停」纪律决定（与猎聘验证码同等待遇）。
+    需要在 page 上先装 _install_linkedin_throttle_listener。
+    """
+    return getattr(page, "_hlc_throttle_record", {"count": 0, "statuses": [], "retry_after": None})
+
+
+def _install_linkedin_throttle_listener(page) -> None:
+    """装响应监听器：记录本次命令期间所有 LinkedIn 域的 429/999（发现 1/9）。
+
+    只读 status + URL path + 数字 Retry-After；不读 body、不 raise、不自动重试。
+    成功的命令证据静默保留在 page._hlc_throttle_record，失败时调用方取用。
+    """
+    from urllib.parse import urlsplit
+
+    def _on_response(resp):
+        try:
+            if int(resp.status) not in (429, 999):
+                return
+            if not _is_linkedin_host(resp.url or ""):
+                return  # 他域 429（代理/captive portal）不算平台的信号
+            rec = getattr(page, "_hlc_throttle_record", None)
+            if rec is None:
+                rec = {"count": 0, "statuses": [], "retry_after": None, "paths": []}
+                page._hlc_throttle_record = rec
+            rec["count"] += 1
+            if int(resp.status) not in rec["statuses"]:
+                rec["statuses"].append(int(resp.status))
+            try:
+                ra = int(resp.headers.get("retry-after", "") or 0)
+                if ra > 0 and (rec["retry_after"] or 0) < ra:
+                    rec["retry_after"] = ra
+            except (ValueError, TypeError):
+                pass
+            rec["paths"].append((urlsplit(resp.url).path or "/")[:120])
+            rec["paths"] = rec["paths"][-10:]
+        except Exception:  # noqa: BLE001, S110  证据收集永不 raise 进主流程
+            pass
+
+    try:
+        page.on("response", _on_response)
+    except Exception:  # noqa: BLE001, S110
+        pass
 
 
 @contextmanager
@@ -98,11 +185,13 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
         page = None
         conn = None
         try:
-            print(f"复用常驻浏览器 127.0.0.1:{info['port']}", file=sys.stderr)
+            print(f"复用常驻浏览器 127.0.0.1:{info['port']}（平台 {config.current_platform()}）", file=sys.stderr)
             # 2026-12-29：加 timeout——CDP 端口僵死时曾整体挂起（audit B-16）
             conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
             ctx = conn.contexts[0] if conn.contexts else conn.new_context()
             page = ctx.new_page()
+            if config.current_platform() == "linkedin":
+                _install_linkedin_throttle_listener(page)  # 429/999 证据监听（发现 1/9）
             yield page, ctx
         except Exception as e:
             risk.stop(command, f"常驻浏览器连接异常：{type(e).__name__}: {e}")
@@ -134,6 +223,8 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
             args=["--start-maximized"],
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        if config.current_platform() == "linkedin":
+            _install_linkedin_throttle_listener(page)
         yield page, ctx
     except Exception as e:
         risk.stop(command, f"浏览器会话异常：{type(e).__name__}: {e}")

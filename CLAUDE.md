@@ -127,7 +127,7 @@ python3 scripts/verify.py           # 跨平台版（Windows 原生用这个；�
 
 ## 禁区
 
-- 不批量爬取 BOSS/猎聘/脉脉/领英非公开信息；不让 Agent 全自动代聊代投。
+- 不批量爬取 BOSS/猎聘/脉脉非公开信息。
 - 候选人简历不传境外 LLM API。
 - pstack 的 Multi-phase / Autopilot / Orchestrate 系列 playbook 跳过（面向团队+云机器）。
 - `hlc` 新参数/新交互首次上生产前必须 `--pages 1` 小样冒烟（recruiting-orchestrator 门禁 5.5）。

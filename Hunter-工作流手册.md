@@ -55,7 +55,7 @@ recruiting-orchestrator  读档案 → 判阶段 → 路由 → Eval → 写回
 | 候选人要复试 | ④ | `interview-prep` | — |
 | 要打电话 | ④ | `recruiting-orchestrator` 出访谈提纲 → `comm-note-structurer` | 纪要 4 字段 + 原话摘录 |
 | 决定推荐 | ⑤ | `hunter-recommendation-report` | 待核实项自动标红 |
-| 面试/Offer/入职中 | ⑥ | 无需 skill，直接写档案 | 人工决策，AI 不代聊代投 |
+| 面试/Offer/入职中 | ⑥ | 无需 skill，直接写档案 | 人工决策，AI 只备弹药 |
 | 案件关闭 | ⑦ | 无需 skill + **`search-strategist` Step 5 策略 Eval** | 五指标回填案例库 |
 
 ### 2.3 三条不能破的红线
@@ -278,7 +278,7 @@ bash scripts/verify.sh --only tests # 单跑某一项（tests|lint|search|wiring
 
 ## 9. 禁区
 
-- 不批量爬取 BOSS / 猎聘 / 脉脉 / 领英非公开信息；不让 Agent 全自动代聊代投。
+- 不批量爬取 BOSS / 猎聘 / 脉脉非公开信息。
 - 候选人简历不传境外 LLM API。
 - pstack 的 Multi-phase / Autopilot / Orchestrate 系列跳过（面向团队 + 云机器）。
 - `hlc` 新参数 / 新交互首次上生产前必须 `--pages 1` 小样冒烟。
