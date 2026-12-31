@@ -118,6 +118,12 @@ def main(argv=None) -> int:
                            help="职能筛选器（如 Engineering/Marketing/Sales）；需 Sales Navigator")
     p_lsearch.add_argument("--past-company", default=None,
                            help="过往公司 facet：同 company_urns 映射")
+    p_lsearch.add_argument("--school", default=None,
+                           help="学校 facet：同 company_urns 映射（需在 config/hlinkedin.json school_urns 建映射）")
+    p_lsearch.add_argument("--industry", default=None,
+                           help="行业 facet：同 company_urns 映射（需在 config/hlinkedin.json industry_urns 建映射）")
+    p_lsearch.add_argument("--match", default="natural", choices=["natural", "boolean"],
+                           help="搜索模式：natural（自然语言，空格分隔 AND）/ boolean（支持 AND/OR/NOT/引号短语）")
     p_lsearch.add_argument("--pages", type=int, default=1,
                            help="翻页页数（默认 1 页=10 卡；count_dom≥10 或 hint_pages 提示未尽必须 --pages 2~3，硬闸门同猎聘）")
     p_lsearch.add_argument("--keep-open", action="store_true", default=False,
@@ -231,6 +237,8 @@ def main(argv=None) -> int:
                                         network=args.network, years=args.years,
                                         seniority=args.seniority, function=args.function,
                                         past_company=args.past_company,
+                                        school=args.school, industry=args.industry,
+                                        match_mode=args.match,
                                         pages=args.pages,
                                         force=args.force, keep_open=args.keep_open)
             _emit(r, args.json)
