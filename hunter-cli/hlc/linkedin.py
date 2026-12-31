@@ -319,6 +319,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         geo_urn = resolve_geo_urn(city)
         company_urn = resolve_company_urn(company)
         net = validate_network(network)
+        past_company_urn = resolve_company_urn(past_company) if past_company else None
     except UrnValidationError as e:
         return {"ok": False, "error": str(e)}
 
@@ -327,8 +328,6 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         requested.append(f"geoUrn={geo_urn}({city})")
     if company:
         requested.append(f"currentCompany={company_urn}({company})")
-    if past_company:
-        requested.append(f"pastCompany={resolve_company_urn(past_company)}({past_company})")
     if net:
         requested.append(f"network={net}")
     if years:
@@ -337,6 +336,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         requested.append(f"seniority={seniority}")
     if function:
         requested.append(f"function={function}")
+    if past_company_urn:
+        requested.append(f"pastCompany={past_company_urn}({past_company})")
 
     _pace_before_search(cfg, force)
 
@@ -418,7 +419,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                     break
                 # 下一页走 URL page= 参数（比点按钮稳；搜索词与 facets 不变）
                 page.goto(build_people_search_url(str(keywords).strip(), geo_urn, net,
-                                                  company_urn, page=pageno),
+                                                  company_urn, years, seniority, function, past_company_urn, pageno),
                           wait_until="domcontentloaded", timeout=60000)
                 time.sleep(float(scfg.get("wait_results_s", 8)))
                 cap_url = captcha_check(page)
