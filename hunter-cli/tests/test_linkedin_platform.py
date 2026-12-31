@@ -99,7 +99,7 @@ class LinkedinUrnTest(unittest.TestCase):
             linkedin.validate_network("X")
 
     def test_url_builder_encodes_facets(self):
-        u = linkedin.build_people_search_url("合规", "102890883", "F,S", "10053643", 2)
+        u = linkedin.build_people_search_url("合规", "102890883", "F,S", "10053643", page=2)
         self.assertIn("geoUrn=%5B%22102890883%22%5D", u)
         self.assertIn("network=%5B%22F%2CS%22%5D", u)
         self.assertIn("currentCompany=%5B%2210053643%22%5D", u)

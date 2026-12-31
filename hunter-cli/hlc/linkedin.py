@@ -101,12 +101,17 @@ def validate_network(network: Optional[str]) -> Optional[str]:
 
 def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
                             network: Optional[str] = None,
-                            company_urn: Optional[str] = None, page: int = 1,
-                            years: Optional[str] = None) -> str:
+                            company_urn: Optional[str] = None,
+                            years: Optional[str] = None,
+                            seniority: Optional[str] = None,
+                            function: Optional[str] = None,
+                            page: int = 1) -> str:
     """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。
 
-    **注意：years 参数需实测 LinkedIn 是否支持**。LinkedIn 官方筛选器无直接年龄栏，
-    years 可能需要通过 URL 参数或筛选器面板实现（阶段二待验证）。
+    **注意：LinkedIn 免费版无直接年龄/经验筛选器**。
+    - `years`: 需 Sales Navigator 支持，免费版可能无效（阶段二实测验证）
+    - `seniority`: Entry/Associate/Senior/Director/Executive（需 Sales Navigator）
+    - `function`: 职能分类（需 Sales Navigator）
     """
     params = [f"keywords={quote_plus(keywords)}"]
     if geo_urn:
@@ -116,9 +121,13 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
     if company_urn:
         params.append(f"currentCompany=%5B%22{company_urn}%22%5D")
     if years:
-        # LinkedIn 的 years 参数格式需实测（可能是 yearsMin=5&yearsMax=10 或类似）
-        # 暂存为 requested 供后续调试
-        pass
+        # LinkedIn years 参数格式：yearsMin=5&yearsMax=10 或类似
+        # 实测后填入正确格式
+        params.append(f"years={quote_plus(str(years))}")
+    if seniority:
+        params.append(f"seniority={quote_plus(str(seniority))}")
+    if function:
+        params.append(f"function={quote_plus(str(function))}")
     if page and page > 1:
         params.append(f"page={page}")
     return "https://www.linkedin.com/search/results/people/?" + "&".join(params)
@@ -274,7 +283,9 @@ def _has_next_page(page, scfg: dict) -> bool:
 
 def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                company: Optional[str] = None, network: Optional[str] = None,
-               years: Optional[str] = None,  # 阶段二：Experience years 筛选器
+               years: Optional[str] = None,
+               seniority: Optional[str] = None,
+               function: Optional[str] = None,
                pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
     """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
 
@@ -314,7 +325,11 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
     if net:
         requested.append(f"network={net}")
     if years:
-        requested.append(f"years={years}")  # 阶段二：尝试 years 参数（需实测 LinkedIn 是否支持）
+        requested.append(f"years={years}")
+    if seniority:
+        requested.append(f"seniority={seniority}")
+    if function:
+        requested.append(f"function={function}")
 
     _pace_before_search(cfg, force)
 
@@ -344,7 +359,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
             "LinkedIn 账号基线比猎聘更敏感（方案 §4），明日恢复或 --force 风险自负。"
         )
 
-    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, page=1)
+    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, page=1)
+    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, page)
     per_page = int(scfg.get("results_per_page", 10))
     max_pages = max(1, min(int(pages), 10))
     dom_cards: list[dict] = []
