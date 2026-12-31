@@ -103,7 +103,22 @@ LinkedIn 已废弃独立的高级搜索页面，**所有筛选器统一通过 "A
 - Free 帐号限制：250 结果/次，筛选器较少
 - Sales Navigator 有 50+ 筛选器（包括 function/seniority/years of experience 等）
 
-### hlc 实现状态：
+### 年龄/经验筛选器说明（2026-12-31 实测）
+
+LinkedIn 的**免费/标准版本不提供直接的年龄筛选器**。通过 `hlc browser` 实测发现：
+
+| 筛选器 | 状态 | 实现方式 |
+|:--|:--|:--|
+| **Years of Experience** | ⏳ 需 Sales Navigator | 仅 Sales Navigator 有 "Years of Experience" 筛选器 |
+| **Seniority** | ⏳ 需 Sales Navigator | 仅 Sales Navigator 有 "Seniority" 筛选器（Entry/Associate/Senior/Director/Executive） |
+| **Function** | ⏳ 需 Sales Navigator | 仅 Sales Navigator 有 "Function" 筛选器 |
+
+**替代方案**：
+1. **用 job title + company 组合**：如 `--job "总监" --company 互联网` 间接筛选经验
+2. **用 years 参数（如果实现）**：如 `--years "5-10年"`（需确认 LinkedIn API 是否支持）
+3. **用粗筛后人工核**：先搜再根据工作年限人工过滤
+
+**hlc 实现状态**：
 | 筛选器 | 参数 | URN | 实现 |
 |:--|:--|:--|:--|
 | 关键词 | `keyword` | N/A | ✅ |

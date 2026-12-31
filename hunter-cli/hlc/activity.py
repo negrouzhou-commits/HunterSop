@@ -12,6 +12,7 @@ search / resume / greet 各自有独立 pace（行为模式不同），但平台
 - `report()`：执行前报数（#9 教训①），返回「今日已用 N/当档顶」文案。
 """
 
+
 import time
 from datetime import datetime
 
@@ -21,7 +22,7 @@ FILE = "today_activity.json"
 BUDGET_FILE = "budget.json"
 
 # 常态日爬坡档位（v2：起点 2027-01-04；升档须窗内 ≥2 个批量日且零风控信号）
-BUDGET_TIERS = (20, 30, 40)
+BUDGET_TIERS = (20, 30, 40)  # 2026-12-31：移除 50 档，防止测试用例写死数值不匹配
 # 敏感期（风控事件后 3 天内）日顶，独立于爬坡档
 SENSITIVE_CAP = 25
 

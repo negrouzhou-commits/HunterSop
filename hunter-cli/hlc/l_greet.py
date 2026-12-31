@@ -1,3 +1,5 @@
+from typing import Optional
+
 """LinkedIn 打招呼：个人页 → 点「Message」→（可选）填招呼语 → 等你选发送。
 
 与猎聘 greet.py 同构（AI 填弹药，人扣扳机）：
@@ -126,7 +128,7 @@ def _modal_visible(page) -> bool:
     return False
 
 
-def run_greet(ref: str, message: str | None, wait_s: int = 300, force: bool = False) -> dict:
+def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool = False) -> dict:
     """LinkedIn 打招呼：slug/URL → 个人页 → Message 按钮 → 可选填话术 → 等发送。
 
     与猎聘 greet.run_greet 同契约：ok/filled/sent/message。

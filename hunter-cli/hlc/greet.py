@@ -1,3 +1,5 @@
+from typing import Optional
+
 """打招呼：打开简历详情 → 点「立即沟通」→（可选）填入自定义招呼语 → 等你选职位并发送。
 
 设计原则（SOP：AI 填弹药，人扣扳机）：
@@ -148,7 +150,7 @@ def _modal_visible(page) -> bool:
         return False
 
 
-def run_greet(resume_id: str, message: str | None, wait_s: int = 300, force: bool = False) -> dict:
+def run_greet(resume_id: str, message: Optional[str], wait_s: int = 300, force: bool = False) -> dict:
     cfg = config.load_config()
 
     # 节奏检查（在打开浏览器之前）

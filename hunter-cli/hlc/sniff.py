@@ -1,3 +1,5 @@
+from typing import Optional
+
 """逆向辅助：打开页面并监听所有 XHR/Fetch，你在浏览器里正常操作，它记录接口。
 
 用法：hlc sniff [--url https://h.liepin.com/...] [--duration 60]
@@ -13,7 +15,7 @@ from datetime import datetime
 from . import browser, config
 
 
-def run_sniff(url: str | None, duration: int) -> dict:
+def run_sniff(url: Optional[str], duration: int) -> dict:
     cfg = config.load_config()
     target = url or cfg["base_url"]
     records: list = []

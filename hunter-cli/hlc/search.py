@@ -6,6 +6,8 @@
 """
 
 import json
+from typing import List, Optional
+
 import random
 import re
 import sys
@@ -462,7 +464,7 @@ def _type_combo(page, companies: list[str], keyword: str, kw_hint: str, comp_hin
     return True
 
 
-def _normalize_jobs(job) -> list[str] | None:
+def _normalize_jobs(job) -> Optional[List[str]]:
     """职位词归一化：str / list[str] / 逗号顿号分隔 → 去空去重保序的 list（2026-12-25 多词支持）。"""
     if not job:
         return None
@@ -661,10 +663,10 @@ def _pace_before_search(cfg: dict, force: bool) -> None:
         config.write_state_json(PACE_STATE_FILE, pace_state)
 
 
-def run_search(keyword: str | None = None, city: str | None = None, years: str | None = None,
-               edu: str | None = None, pages: int = 1, extra_filters: dict | None = None,
+def run_search(keyword: Optional[str] = None, city: Optional[str] = None, years: Optional[str] = None,
+               edu: Optional[str] = None, pages: int = 1, extra_filters: Optional[dict] = None,
                force: bool = False, keep_open: bool = False, company=None,
-               job=None, job_range: str | None = None, match: str = "all") -> dict:
+               job=None, job_range: Optional[str] = None, match: str = "all") -> dict:
     cfg = config.load_config()
     scfg = cfg["search"]
 

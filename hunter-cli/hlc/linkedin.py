@@ -1,3 +1,5 @@
+from typing import Optional
+
 """LinkedIn 人搜 + 个人页细抓（2026-12-31 双平台化阶段一②③）。
 
 设计输入：docs/LinkedIn开源深读笔记_2026-12-31.md（九条发现），实现时逐条对照其
@@ -48,7 +50,7 @@ def _urn_map() -> dict:
     }
 
 
-def resolve_geo_urn(city: str | None) -> str | None:
+def resolve_geo_urn(city: Optional[str]) -> Optional[str]:
     """城市明文 → 数字 geoUrn。数字直接过；明文查映射表；查不到 raise（发现 4：拒绝导航）。"""
     if not city:
         return None
@@ -65,7 +67,7 @@ def resolve_geo_urn(city: str | None) -> str | None:
     return str(urn)
 
 
-def resolve_company_urn(company: str | None) -> str | None:
+def resolve_company_urn(company: Optional[str]) -> Optional[str]:
     """公司明文 → 数字 company URN。同上（发现 4：SAP=1111 式的数字 id）。"""
     if not company:
         return None
@@ -81,7 +83,7 @@ def resolve_company_urn(company: str | None) -> str | None:
     return str(urn)
 
 
-def validate_network(network: str | None) -> str | None:
+def validate_network(network: Optional[str]) -> Optional[str]:
     """network facet token 校验（发现 5）：F/S/O 逗号分隔；非法直接报错不导航。"""
     if not network:
         return None
@@ -97,17 +99,26 @@ def validate_network(network: str | None) -> str | None:
 
 # ---------------------------------------------------------------- URL builder
 
-def build_people_search_url(keywords: str, geo_urn: str | None = None,
-                            network: str | None = None,
-                            company_urn: str | None = None, page: int = 1) -> str:
-    """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。"""
+def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
+                            network: Optional[str] = None,
+                            company_urn: Optional[str] = None, page: int = 1,
+                            years: Optional[str] = None) -> str:
+    """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。
+
+    **注意：years 参数需实测 LinkedIn 是否支持**。LinkedIn 官方筛选器无直接年龄栏，
+    years 可能需要通过 URL 参数或筛选器面板实现（阶段二待验证）。
+    """
     params = [f"keywords={quote_plus(keywords)}"]
     if geo_urn:
-        params.append(f"geoUrn=%5B%22{geo_urn}%22%5D")   # JSON 列表编码 ["urn"]
+        params.append(f"geoUrn=%5B%22{geo_urn}%22%5D")
     if network:
         params.append(f"network=%5B%22{network.replace(',', '%2C')}%22%5D")
     if company_urn:
         params.append(f"currentCompany=%5B%22{company_urn}%22%5D")
+    if years:
+        # LinkedIn 的 years 参数格式需实测（可能是 yearsMin=5&yearsMax=10 或类似）
+        # 暂存为 requested 供后续调试
+        pass
     if page and page > 1:
         params.append(f"page={page}")
     return "https://www.linkedin.com/search/results/people/?" + "&".join(params)
@@ -171,7 +182,7 @@ def _pace_before_search(cfg: dict, force: bool) -> None:
         config.write_state_json(PACE_FILE, st)
 
 
-def _note_throttle_backoff(cfg: dict, retry_after: int | None) -> None:
+def _note_throttle_backoff(cfg: dict, retry_after: Optional[int]) -> None:
     """429/999/challenge 后进冷却：优先平台 Retry-After，否则本地退避（连续触发翻倍）。"""
     today = datetime.now().strftime("%Y-%m-%d")
     pace = cfg.get("pace", {})
@@ -261,8 +272,9 @@ def _has_next_page(page, scfg: dict) -> bool:
 
 # ---------------------------------------------------------------- 主流程
 
-def run_search(keywords: str | None = None, city: str | None = None,
-               company: str | None = None, network: str | None = None,
+def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
+               company: Optional[str] = None, network: Optional[str] = None,
+               years: Optional[str] = None,  # 阶段二：Experience years 筛选器
                pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
     """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
 
@@ -274,7 +286,12 @@ def run_search(keywords: str | None = None, city: str | None = None,
     **注意：LinkedIn 官方帮助文档（a525054）确认的筛选器有 9 个：
     Degree/Location/Current company/Past company/School/Industry/Profile language/Service categories/Keywords**
 
-    但 hlc 阶段一只实现了核心 3 个（keywords/geo/comp），其他如 age/seniority/function 等需阶段二扩展。
+    但 hlc 阶段一只实现了核心 4 个（keywords/geo/comp/network），其他如 years/seniority/function 等需阶段二扩展。
+
+    **年龄/经验筛选器说明**：
+    - LinkedIn 免费版**无直接年龄筛选器**
+    - Years of Experience/Seniority 仅 Sales Navigator 有
+    - 阶段二计划：尝试通过 URL 参数或筛选器模拟实现
     """
     cfg = config.load_config()
     scfg = cfg.get("search", {})
@@ -296,6 +313,8 @@ def run_search(keywords: str | None = None, city: str | None = None,
         requested.append(f"currentCompany={company_urn}({company})")
     if net:
         requested.append(f"network={net}")
+    if years:
+        requested.append(f"years={years}")  # 阶段二：尝试 years 参数（需实测 LinkedIn 是否支持）
 
     _pace_before_search(cfg, force)
 

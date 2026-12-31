@@ -1,3 +1,5 @@
+from typing import Optional
+
 """简历详情页 → 纯文本（交给上层 candidate-profile / Claude 结构化，CLI 不做判断）。
 
 2026-12-20 起：常驻模式下页面**保持打开**（keep_open）+ 取文本前随机驻留/滚动拟真
@@ -161,13 +163,13 @@ def _pace_before_resume(cfg: dict, force: bool) -> None:
         time.sleep(wait)
 
 
-def _extract_rid(url: str) -> str | None:
+def _extract_rid(url: str) -> Optional[str]:
     """从详情页 URL 提取 res_id_encode。"""
     m = re.search(r"res_id_encode=([A-Za-z0-9]+)", url)
     return m.group(1) if m else None
 
 
-def _resume_via_api(ctx, rid: str) -> dict | None:
+def _resume_via_api(ctx, rid: str) -> Optional[str]:
     """调 resume-view 接口拿 JSON（不开页面）。
 
     需要：cookie 里的 XSRF-TOKEN + x-fscp-* 头（trace-id 每次随机）。

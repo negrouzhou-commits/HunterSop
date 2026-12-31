@@ -11,6 +11,7 @@ import random
 import sys
 import time
 from contextlib import contextmanager
+from typing import Optional
 
 from patchright.sync_api import sync_playwright
 
@@ -36,7 +37,7 @@ CHROME_HINTS = [
 ]
 
 
-def find_system_chrome() -> str | None:
+def find_system_chrome() -> Optional[str]:
     import os
     import platform
 

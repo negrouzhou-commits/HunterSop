@@ -10,6 +10,8 @@
 
 import json
 import shutil
+from typing import Optional
+
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -194,7 +196,7 @@ def state_path(name: str) -> Path:
 
 # 测试重定向钩子：旧测试协议 `config.STATE_DIR = Path(tmp)` 仍工作。
 # 非 None 时所有 state 读写走它，绕过平台分账目录。
-_override_state_dir: Path | None = None
+_override_state_dir: Optional[Path] = None
 
 
 def _state_file(name: str) -> Path:

@@ -1,3 +1,5 @@
+from typing import Optional
+
 """常驻浏览器守护：一个长期开着的 Chrome，命令经 CDP 复用，不再每次冷启动。
 
 设计（2026-12-19，应用户要求从「每命令一开关」改为常驻模式）：
@@ -54,7 +56,7 @@ def _port_open(port: int) -> bool:
         return False
 
 
-def _pid_alive(pid: int | None) -> bool:
+def _pid_alive(pid: Optional[int]) -> bool:
     if not pid:
         return False
     try:
@@ -73,11 +75,16 @@ def status() -> dict:
     except Exception:  # noqa: BLE001
         f.unlink(missing_ok=True)
         return {"running": False}
-    ok = _pid_alive(info.get("daemon_pid")) and _port_open(info.get("port", cdp_port()))
+    port_ok = _port_open(info.get("port", cdp_port()))
+    daemon_alive = _pid_alive(info.get("daemon_pid"))
+    # 2026-12-31：包装进程退出但 Chrome 仍在（端口开着、登录态在）时也算常驻——
+    # 否则会误判为「无常驻」去拉新浏览器，与旧 Chrome 抢同一 profile 而失败
+    ok = port_ok and (daemon_alive or _pid_alive(info.get("chrome_pid")))
     if not ok:
         f.unlink(missing_ok=True)  # 残局清理：Chrome 被关/守护被杀
         return {"running": False, "stale_cleaned": True}
-    return {"running": True, "port": info["port"], "daemon_pid": info["daemon_pid"],
+    return {"running": True, "port": info["port"],
+            "daemon_pid": info.get("daemon_pid") if daemon_alive else None,
             "chrome_pid": info.get("chrome_pid"), "started_at": info.get("started_at")}
 
 
