@@ -32,7 +32,11 @@ SUPPORTED = {".pdf", ".docx", ".md", ".txt"}
 def _is_str_field(ann) -> bool:
     if ann is str:
         return True
-    if get_origin(ann) is Union:
+    # 2026-12-31 三环案 A75 终因：py3.10+ 的 `str | None` 是 types.UnionType，
+    # get_origin 返回它而非 typing.Union——旧判定从没对可选 str 字段生效过，
+    # school_tag:['统招','985','211'] 这类列表变形一直靠模型重试碰运气绕过
+    import types as _types
+    if get_origin(ann) in (Union, _types.UnionType):
         return str in get_args(ann) and type(None) in get_args(ann)
     return False
 
@@ -45,9 +49,27 @@ class _Model(BaseModel):
     def _normalize(cls, data):
         if isinstance(data, dict):
             for name, field in cls.model_fields.items():
-                if _is_str_field(field.annotation) and isinstance(data.get(name), list):
-                    vals = [str(x) for x in data[name] if x not in (None, "")]
+                v = data.get(name)
+                if _is_str_field(field.annotation) and isinstance(v, list):
+                    vals = [str(x) for x in v if x not in (None, "")]
                     data[name] = "、".join(vals) if vals else None
+                # 2026-12-31 三环案 A50/A75 修：模型偶发的「单对象↔列表」互换变形。
+                # 先判定字段自身是不是 list 类型（含 Optional 包裹）：
+                import typing
+                def _expects_list(ann):
+                    args = [ann] + list(typing.get_args(ann))
+                    return any(typing.get_origin(a) is list for a in args if a is not None)
+                if _is_str_field(field.annotation) or not _expects_list(field.annotation):
+                    pass  # str 字段已在上面处理；单对象字段走下面的解包
+                elif isinstance(v, dict):
+                    data[name] = [v]  # list 字段收到单个 dict（education: {...}）→ 包裹
+                if (not _is_str_field(field.annotation)
+                        and not _expects_list(field.annotation)
+                        and isinstance(data.get(name), list)
+                        and len(data[name]) >= 1
+                        and all(isinstance(x, dict) for x in data[name])):
+                    # 单对象字段（job_intention）被包成列表 → 取第一个
+                    data[name] = data[name][0]
         return data
 
 

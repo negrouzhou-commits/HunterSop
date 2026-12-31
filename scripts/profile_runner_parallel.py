@@ -204,7 +204,7 @@ def main() -> None:
         _log(f'fails={fails}')
     if len(fails) == total:
         # 零产出=失败（2026-12-30 两周复盘 R1）：全败不许退出码 0 静默溜走
-        _log('ERROR: 本批全失败——先看 fails 与 preflight/网关，查清根因再重试，不要盲目重跑', file=sys.stderr)
+        print('ERROR: 本批全失败——先看 fails 与 preflight/网关，查清根因再重试，不要盲目重跑', file=sys.stderr)
         return 1
     return 0
 
