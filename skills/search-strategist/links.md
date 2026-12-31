@@ -1,0 +1,1 @@
+- [LinkedIn 筛选器能力表](skills/search-strategist/references/linkedin-filter-capability.md) — LinkedIn 人搜参数、URN 映射、配额与门禁差异（2026-12-31）

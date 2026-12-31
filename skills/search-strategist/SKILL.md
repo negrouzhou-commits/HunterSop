@@ -2,7 +2,27 @@
 name: search-strategist
 description: 猎头侧搜索策略设计 skill。岗位卡完成后、首次 hlc search 前强制过一遍：拿岗位卡红线/权重/目标公司，对照猎聘筛选器能力表（三搜索框语义 + 20 行筛选器 + 交互类型），产出逐轮搜索计划（每轮用什么框、筛掉什么、配额预算、预期命中），并在每轮回填命中数/粗筛跳过率实时调策略；案件复盘时对策略本身做 Eval（跳过率/信噪比/配额效率/漏网分析）回填策略案例库。当用户要设计搜索策略、制定搜索计划、判断怎么搜更准、复盘搜索效率、想提高寻访命中率时使用。
 license: MIT
-compatibility: 依赖 hunter-cli 的 hlc search 命令与每日配额状态文件；纯文档处理，无需额外依赖。
+compatibility: 依赖 hunter-cli 的 hlc search 命令（支持 --platform linkedin）与每日配额状态文件；纯文档处理，无需额外依赖。
+## LinkedIn 适配说明（2026-12-31）
+
+LinkedIn 人搜参数与猎聘同构，但有以下差异：
+
+| 参数 | 猎聘 | LinkedIn | 说明 |
+|:--|:--|:--|:--|
+| 城市 | `--city 深圳` | `--city 深圳` | **必须 URN 映射**：首次搜索后从结果 URL 的 `geoUrn=` 摘数字 id 回填进 `config/hlinkedin.json` 的 `search.geo_urns` |
+| 公司 | `--company 公司名` | `--company 华为` | **必须 URN 映射**：同上 |
+| 网络 | `--filter '人脉=XX'` | `--network F,S,O` | F=一度/S=二度/O=三度+ |
+
+**命令映射**：
+- `hlc search` → `hlc l-search`
+- `hlc resume` → `hlc l-profile`
+- `hlc greet` → `hlc l-greet`
+
+**配额差异**：LinkedIn 每页 10 卡（猎聘 30），`--pages 3` = 30 卡，对齐猎聘粗筛量纲。
+
+**门禁差异**：LinkedIn 回执 `count_dom < 10` + URL 正常 = 真末页；URL 是 `/authwall`/`/checkpoint` = 被拦截。
+
+**详情见**：`references/linkedin-filter-capability.md`
 allowed-tools: Read Write Edit Bash Glob Grep
 metadata:
   version: "1.0.0"
