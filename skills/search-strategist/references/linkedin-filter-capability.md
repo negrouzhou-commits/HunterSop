@@ -1,82 +1,76 @@
-# LinkedIn 人搜筛选器能力表（2026-12-31 实测盘点）
+# LinkedIn 人搜筛选器能力表（2026-12-31 实测盘点 + 官方文档验证）
 
-> 来源：阶段一冒烟实测 + 开源深读笔记验证。
+> 来源：阶段一冒烟实测 + 开源深读笔记验证 + [LinkedIn 官方帮助文档](https://www.linkedin.com/help/linkedin/answer/a525054)。
 > 平台改版时重新盘点并更新本表 + 标日期。hlc 参数映射以 `hlc l-search --help` 为准。
 
-## 一、搜索框（URL 参数）
+## 一、筛选器入口
 
-| 框 | hlc 参数 | 匹配语义 | 词块逻辑 | 备注 |
-|:--|:--|:--|:--|:--|
-| **关键词** | `keyword`（位置参数） | **简历全文** | 空格分隔 AND（LinkedIn 默认） | 噪音大；`--kws` 未实现（暂只支持位置参数） |
+LinkedIn 已废弃独立的高级搜索页面，**所有筛选器统一通过 "All Filters" 条访问**：
+1. 在搜索栏输入关键词
+2. 点击顶部的 **People** 标签页
+3. 点击 **All Filters** 条展开筛选面板
 
-## 二、Facets（URL 查询参数，AND 逻辑）
+## 二、筛选器全景（2026-12-31 官方确认）
 
-### 数字 URN 型（必须传数字 URN，明文被静默忽略）
+| 筛选器 | hlc 参数 | 语义 | 备注 |
+|:--|:--|:--|:--|
+| **人脉度数** | `--network F,S,O` | 连接程度（一度/二度/三度+） | `F`=1st, `S`=2nd, `O`=3rd+ |
+| **位置** | `--city 深圳` | 当前/过往所在地 | 必须 URN（数字 id） |
+| **当前公司** | `--company 华为` | 当前任职公司 | 必须 URN |
+| **过往公司** | N/A | 历史任职公司 | hlc 未实现 |
+| **学校** | N/A | 教育经历 | hlc 未实现 |
+| **行业** | N/A | 所属行业（494 个） | hlc 未实现 |
+| **个人资料语言** | N/A | 简历书写语言（中文/英文） | hlc 未实现 |
+| **服务类别** | N/A | 服务专业类别（Web设计/SEO/法律等） | hlc 未实现 |
+| **关键词** | `keyword` | 全文搜索 | 支持 Boolean |
 
-| 行 | hlc 参数 | 语义 | URN 示例 | 状态 |
-|:--|:--|:--|:--|:--|
-| **当前位置** | `--city 深圳` | geoUrn（城市数字 id） | `102890883`（深圳） | ⚠️ **URN 映射表需首次搜索后回填** |
-| **现公司** | `--company 华为` | currentCompany（公司数字 id） | `10053643`（华为） | ⚠️ **URN 映射表需首次搜索后回填** |
+> **关键发现**：LinkedIn 官方帮助文档确认的筛选器比我们最初实测的更完整，包括「服务类别」等。但 hlc 阶段一只实现了最核心的几个。
 
-> **发现 4（最大陷阱）**：LinkedIn facet **只认数字 URN**，传明文「深圳」不报错，**返回未过滤的全量结果**。hlc 参数层校验：
-> - 数字直接通过（`102890883` → `geoUrn`）
-> - 明文查映射表，查不到直接 `UrnValidationError` 拒绝导航
-> - 回执记 `requested_filters` / `applied_filters` 供 gate check 对账
+## 三、Boolean 运算符（Recruiter/Recruiter Lite）
 
-### 单值枚举型（token 校验）
-
-| 行 | hlc 参数 | 已见值 | 语义 | 状态 |
-|:--|:--|:--|:--|:--|
-| **人脉度数** | `--network F,S,O` | F/S/O | connectionOf（一度/二度/三度+） | ✅ `F`=一度, `S`=二度, `O`=三度+<br>非法 token 直接报错不导航 |
-
-## 三、分页与配额（2026-12-31 实测）
-
-| 配置项 | 值 | 说明 |
+| 运算符 | 说明 | 示例 |
 |:--|:--|:--|
-| 每页卡片数 | **10** | vs 猎聘 30 |
-| 顶部结果上限 | **1000** | 翻页到 100 卡后不再增加 |
-| 最大 pages | **10** | 硬上限（`--pages 11` 仍只取 10） |
-| 节流信号 | 429 / 999 | 999 = LinkedIn 的「Request denied」<br>带 `Retry-After` 头则按其秒数退避 |
+| **AND** | 返回包含**所有**关键词的结果（限流） | `programmer AND manager` |
+| **OR** | 返回包含**任一**关键词的结果（加宽） | `sales OR marketing OR advertising` |
+| **NOT** | 排除包含关键词的结果（排除） | `programmer NOT manager` |
+| **""** | 精确短语匹配 | `"sales director"` |
+| **()`** | 分组 complex queries | `engineer AND (java OR python)` |
 
-## 四、个人页细抓（`hlc l-profile`）
+**重要说明**：
+- free 帐号支持 Boolean，但效果不如 Recruiter/Sales Navigator 稳定
+- natural language 搜索**不支持**引号和 Boolean 运算符
+- 精确匹配请用 Boolean search
 
-| 配置项 | 说明 |
+## 四、配额与限制
+
+| 配置项 | Free | Premium | Sales Navigator |
+|:--|:--|:--|:--|
+| 每搜索结果数 | ~250 | ~1000 | 2500+ |
+| 每月搜索次数 | ~300 | ~1000 | 6000+ |
+| 筛选器数量 | 基础 | 增强 | 50+（包括 function, seniority, years of experience 等） |
+
+## 五、hlc 实现状态
+
+### 已实现（阶段一）
+| 筛选器 | 参数 | URN | 实现 |
+|:--|:--|:--|:--|
+| 关键词 | `keyword` | N/A | ✅ |
+| 人脉度数 | `--network F,S,O` | N/A | ✅ |
+| 位置 | `--city 深圳` | 需 URN | ✅（拒绝明文） |
+| 公司 | `--company 华为` | 需 URN | ✅（拒绝明文） |
+
+### 未实现（阶段二可选）
+| 筛选器 | 说明 |
 |:--|:--|
-| 每页卡片数 | n/a（单人） |
-| 段落懒加载 | experience/education/skills/certifications 各自需「Show more」或滚动展开 |
-| skills 默认展开 | ~20 滚轮才全（可配 `search.max_expand_clicks`） |
-| 完整性标记 | 读到一半被节流 → `list_incomplete` 标记 |
-
-## 五、拦截与风控
-
-| 场景 | URL 路由 | hlc 行为 |
-|:--|:--|:--|
-| **未登录** | `/login` | 返回 `未登录` 错误 |
-| **认证墙** | `/authwall` | 返回 `被 authwall 拦截` 错误（需登录） |
-| **验证码** | `/checkpoint` `/challenge` | 触发 `risk.stop` + 节流冷却（30-60min） |
-| **账号受限** | `/login-restriction` | `account_restricted=true` 双轨状态，仅人工解除 |
-| **节流** | HTTP 429 / 999 | 节流监听器记录证据 → 回执 `throttle_events` |
+| 学校 | 需 URN，暂未实测 |
+| 行业 | 494 个行业，需 URN |
+| 个人资料语言 | 中文/英文 |
+| 服务类别 | Web设计/SEO/法律等专业类别 |
+| 当前/过往职位 | 需通过 job title 实现 |
 
 ## 六、容易踩的坑
 
-1. **URN 映射表必填**：`city`/`company` 传明文会被静默忽略，返回全量结果。首次搜索后从结果 URL 的 `geoUrn=` 摘出数字 id 回填进 `config/hlinkedin.json` 的 `search.geo_urns`。
-
-2. **network facet 语义**：
-   - `F`=一度（1st）
-   - `S`=二度（2nd）
-   - `O`=三度+（3rd+）
-   - 无效 token（如 `X`）直接报错，不导航
-
-3. **空页 vs 拦截页难区分**：LinkedIn 的空页指纹是 `<!DOCTYPE html>\n\n<!---->`，和被拦截页类似。判断逻辑：
-   - `count_dom < 10` 且 URL 正常 → 真末页
-   - `count_dom < 10` 且 URL 是 `/authwall`/`/checkpoint` → 被拦截
-
-4. **`/in/<slug>` 是句柄**：LinkedIn 的 res_id_encode，对应猎聘 `res_id_encode`。slug 格式：`[A-Za-z0-9._%-]{3,}`
-
-## 七、hlc 命令映射
-
-| 猎聘命令 | LinkedIn 命令 | 说明 |
-|:--|:--|:--|
-| `hlc search` | `hlc l-search` | 参数同构（关键字、城市、公司、network、pages） |
-| `hlc resume` | `hlc l-profile` | 个人页细抓 |
-| `hlc greet` | `hlc l-greet` | 打招呼（只填不发） |
+1. **URN 映射表必填**：`city`/`company` 传明文会被静默忽略，返回全量结果。
+2. **Natural language 不支持 Boolean**：想用引号/AND/OR/NOT 必须用 Boolean search 模式。
+3. **Free 帐号限制多**：250 结果/次，筛选器少，建议用 Recruiter/Sales Navigator。
+4. **All Filters 是唯一入口**：旧的 standalone advanced search page 已废弃多年。
