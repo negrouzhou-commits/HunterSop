@@ -74,3 +74,46 @@ LinkedIn 已废弃独立的高级搜索页面，**所有筛选器统一通过 "A
 2. **Natural language 不支持 Boolean**：想用引号/AND/OR/NOT 必须用 Boolean search 模式。
 3. **Free 帐号限制多**：250 结果/次，筛选器少，建议用 Recruiter/Sales Navigator。
 4. **All Filters 是唯一入口**：旧的 standalone advanced search page 已废弃多年。
+
+## LinkedIn 官方帮助文档确认的筛选器列表
+
+根据 [LinkedIn 官方帮助文档 a525054](https://www.linkedin.com/help/linkedin/answer/a525054)：
+
+### All Filters bar 中的筛选器（9 个）：
+1. **Degree of connections** - 人脉度数（1st/2nd/3rd）
+2. **Locations** - 位置（当前/过往）
+3. **Current company** - 当前公司
+4. **Past company** - 过往公司
+5. **School** - 学校
+6. **Industry** - 行业
+7. **Profile language** - 个人资料语言
+8. **Service categories** - 服务类别
+9. **Keywords** - 关键词
+
+### 可用 Boolean 运算符（Recruiter/Recruiter Lite）：
+- `AND` - 所有关键词都匹配（限流）
+- `OR` - 任一关键词匹配（加宽）
+- `NOT` - 排除关键词（排除）
+- `""` - 精确短语匹配
+- `()` - 分组 complex queries
+
+### 重要说明：
+- **Natural language 搜索不支持引号和 Boolean 运算符**
+- 精确匹配请用 Boolean search 模式
+- Free 帐号限制：250 结果/次，筛选器较少
+- Sales Navigator 有 50+ 筛选器（包括 function/seniority/years of experience 等）
+
+### hlc 实现状态：
+| 筛选器 | 参数 | URN | 实现 |
+|:--|:--|:--|:--|
+| 关键词 | `keyword` | N/A | ✅ |
+| 人脉度数 | `--network F,S,O` | N/A | ✅ |
+| 位置 | `--city` | 需 URN | ✅（拒绝明文） |
+| 公司 | `--company` | 需 URN | ✅（拒绝明文） |
+| 学校 | N/A | 需 URN | ⏳ 阶段二 |
+| 行业 | N/A | 需 URN | ⏳ 阶段二 |
+| 个人资料语言 | N/A | N/A | ⏳ 阶段二 |
+| 服务类别 | N/A | N/A | ⏳ 阶段二 |
+| 过往公司 | N/A | 需 URN | ⏳ 阶段二 |
+| 年龄/经验 | N/A | N/A | ⏳ 阶段二 |
+| 职级/职能 | N/A | N/A | ⏳ 阶段二 |

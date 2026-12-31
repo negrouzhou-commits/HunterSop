@@ -270,6 +270,11 @@ def run_search(keywords: str | None = None, city: str | None = None,
     - 无筛选器行概念：facets 全在 URL（geoUrn/network/currentCompany），applied_filters
       记「参数名=值」供 gate check 对账；
     - 回执带 platform="linkedin" + throttle_events（发现 9）。
+
+    **注意：LinkedIn 官方帮助文档（a525054）确认的筛选器有 9 个：
+    Degree/Location/Current company/Past company/School/Industry/Profile language/Service categories/Keywords**
+
+    但 hlc 阶段一只实现了核心 3 个（keywords/geo/comp），其他如 age/seniority/function 等需阶段二扩展。
     """
     cfg = config.load_config()
     scfg = cfg.get("search", {})
