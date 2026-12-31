@@ -83,8 +83,21 @@ def main() -> int:
     watched: dict[str, dict] = {}  # target_id(url) -> state
     p(f"监工启动，现存页 {len(ctx.pages)}，已落盘 skip 生效")
 
+    round_no = 0
     try:
         while True:
+            round_no += 1
+            # 每 25 轮（~50s）强制重连——CDP 连接会被同进程组的其他脚本（open_resume_tabs
+            # conn.close()）连带断掉，断后 ctx.pages 空列表不抛错=静默失明（12-30/12-31 三次实锤）。
+            # 重连成本≈0（毫秒级），宁滥勿缺。
+            if round_no % 25 == 0:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = pw.chromium.connect_over_cdp(args.cdp, timeout=15000)
+                ctx = conn.contexts[0]
+                p(f"周期重连 #{round_no // 25}，现见页 {len(ctx.pages)}")
             seen_urls = set()
             for pg in ctx.pages:
                 url = pg.url or ""
