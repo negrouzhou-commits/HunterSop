@@ -120,6 +120,12 @@ def main(argv=None) -> int:
     p_lprofile.add_argument("ref", help="个人页 URL（https://www.linkedin.com/in/<slug>/）或裸 slug")
     p_lprofile.add_argument("--force", action="store_true", default=False,
                             help="越过细抓节奏限制强行继续，风险自负")
+    p_lgreet = sub.add_parser("l-greet", help="LinkedIn 打招呼（只填不发，发送键留给人——猎聘 greet 同构）", parents=[common])
+    p_lgreet.add_argument("ref", help="个人页 URL 或裸 slug")
+    p_lgreet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
+    p_lgreet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
+    p_lgreet.add_argument("--force", action="store_true", default=False,
+                          help="越过打招呼节奏限制强行继续，风险自负")
     p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
     p_risk.add_argument("--clear", action="store_true")
     p_risk.add_argument("--confirm-agent-flag", action="store_true",
@@ -221,6 +227,9 @@ def main(argv=None) -> int:
         elif args.cmd == "l-profile":
             from . import linkedin as linkedin_mod
             _emit(linkedin_mod.run_profile(args.ref, force=args.force), args.json)
+        elif args.cmd == "l-greet":
+            from . import l_greet as l_greet_mod
+            _emit(l_greet_mod.run_greet(args.ref, args.message, args.wait, force=args.force), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)

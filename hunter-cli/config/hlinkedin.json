@@ -24,6 +24,19 @@
   "geo_urns": {},
   "company_urns": {}
  },
+ "greet": {
+  "message_button_selectors": [
+   "a.msg-overlay-conversation-bubble",
+   "button[aria-label*='Message']",
+   "button:has-text('Message')",
+   "a:has-text('Message')"
+  ],
+  "message_input_selectors": [
+   ".msg-form__contenteditable",
+   "div[contenteditable='true'].msg-form__contenteditable",
+   ".msg-form textarea"
+  ]
+ },
  "pace": {
   "min_delay_s": 1.0,
   "max_delay_s": 2.5,
