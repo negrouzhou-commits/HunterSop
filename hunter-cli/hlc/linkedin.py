@@ -177,14 +177,69 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
     if function:
         params.append(f"function={quote_plus(str(function))}")
     if match_mode == "boolean":
-        # Boolean 模式：LinkedIn URL 无直接支持，需将关键词转换为 URL 编码的 Boolean 表达式
-        # 例如 "合规 AND 负责人" -> "合规 AND 负责人" (URL 编码)
-        # 暂时通过 keywords 参数传递，由LinkedIn前端解析
-        # 真正的 Boolean 支持需使用 LinkedIn 的高级搜索语法（需 Sales Navigator）
-        pass
+        # Boolean 模式：将 LinkedIn Boolean 语法转换为自然语言关键词组合
+        # LinkedIn 支持的 Boolean: AND/OR/NOT 和引号短语
+        # 示例: "合规 AND 负责人" -> "合规 负责人" (空格分隔 = AND)
+        # 示例: "合规 OR 负责人" -> "合规 负责人" (OR 在关键词框中可用)
+        # 示例: "合规 NOT 助理" -> "合规 -助理" (减号表示 NOT)
+        # 示例: '"合规负责人"' -> "合规负责人" (引号表示精确短语)
+        keywords = _convert_boolean_to_keywords(keywords)
     if page and page > 1:
         params.append(f"page={page}")
     return "https://www.linkedin.com/search/results/people/?" + "&".join(params)
+
+
+# ---------------------------------------------------------------- Boolean 模式转换
+
+def _convert_boolean_to_keywords(keywords: str) -> str:
+    """将 LinkedIn Boolean 语法转换为关键词字符串。
+
+    支持的语法:
+    - AND: 空格分隔 (a AND b -> a b)
+    - OR: 竖线分隔 (a OR b -> a|b，LinkedIn 支持管道符)
+    - NOT: 减号前缀 (a NOT b -> a -b)
+    - 引号短语: "exact phrase" -> exact phrase (引号内空格保留)
+    """
+    if not keywords:
+        return ""
+
+    result = []
+    # 处理引号短语，保护短语内的空格
+    phrase_re = re.compile(r'"([^"]*)"')
+    remaining = keywords
+    for match in phrase_re.finditer(remaining):
+        # 添加短语前的内容
+        pre_text = remaining[:match.start()].strip()
+        result.append(_process_boolean_tokens(pre_text))
+        # 添加短语（带引号，LinkedIn 会识别为精确匹配）
+        result.append(f'"{match.group(1)}"')
+        remaining = remaining[match.end():]
+
+    # 处理剩余文本
+    result.append(_process_boolean_tokens(remaining.strip()))
+
+    return " ".join(r for r in result if r)
+
+
+def _process_boolean_tokens(text: str) -> str:
+    """处理单个文本块的 Boolean 运算符转换。
+
+    - AND -> 空格
+    - OR -> |
+    - NOT -> -
+    """
+    if not text:
+        return ""
+
+    # 替换 Boolean 运算符
+    text = re.sub(r'\bAND\b', ' ', text)
+    text = re.sub(r'\bOR\b', '|', text)
+    text = re.sub(r'\bNOT\b', '-', text)
+
+    # 规范化空格
+    text = re.sub(r'\s+', ' ', text).strip()
+
+    return text
 
 
 # ---------------------------------------------------------------- 节奏（对齐猎聘 search_pace）
