@@ -38,7 +38,7 @@ class UrnValidationError(ValueError):
 # ---------------------------------------------------------------- URN 解析
 
 def _urn_map() -> dict:
-    """读 config/hlinkedin.json 的 search.geo_urns / company_urns（中文名→数字 URN）。
+    """读 config/hlinkedin.json 的 search.geo_urns / company_urns / school_urns / industry_urns。
 
     映射表由真实页面盘点产出（搜索城市/公司后从结果 URL 摘 geoUrn/currentCompany 值）。
     """
@@ -47,6 +47,8 @@ def _urn_map() -> dict:
     return {
         "geo": dict(scfg.get("geo_urns") or {}),
         "company": dict(scfg.get("company_urns") or {}),
+        "school": dict(scfg.get("school_urns") or {}),
+        "industry": dict(scfg.get("industry_urns") or {}),
     }
 
 
@@ -83,6 +85,38 @@ def resolve_company_urn(company: Optional[str]) -> Optional[str]:
     return str(urn)
 
 
+def resolve_school_urn(school: Optional[str]) -> Optional[str]:
+    """学校明文 → 数字 school URN。同公司 URN 规则（发现 4）。"""
+    if not school:
+        return None
+    s = str(school).strip()
+    if s.isdigit():
+        return s
+    urn = _urn_map()["school"].get(s)
+    if not urn:
+        raise UrnValidationError(
+            f"学校 {school!r} 没有数字 school URN（LinkedIn 对明文学校名静默忽略——发现 4）。"
+            f"修复：config/hlinkedin.json 的 search.school_urns 补 \"{s}\": \"<数字URN>\"。"
+        )
+    return str(urn)
+
+
+def resolve_industry_urn(industry: Optional[str]) -> Optional[str]:
+    """行业明文 → 数字 industry URN。同公司 URN 规则（发现 4）。"""
+    if not industry:
+        return None
+    i = str(industry).strip()
+    if i.isdigit():
+        return i
+    urn = _urn_map()["industry"].get(i)
+    if not urn:
+        raise UrnValidationError(
+            f"行业 {industry!r} 没有数字 industry URN（LinkedIn 对明文行业名静默忽略——发现 4）。"
+            f"修复：config/hlinkedin.json 的 search.industry_urns 补 \"{i}\": \"<数字URN>\"。"
+        )
+    return str(urn)
+
+
 def validate_network(network: Optional[str]) -> Optional[str]:
     """network facet token 校验（发现 5）：F/S/O 逗号分隔；非法直接报错不导航。"""
     if not network:
@@ -106,6 +140,8 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
                             seniority: Optional[str] = None,
                             function: Optional[str] = None,
                             past_company_urn: Optional[str] = None,
+                            school_urn: Optional[str] = None,
+                            industry_urn: Optional[str] = None,
                             page: int = 1) -> str:
     """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。
 
@@ -114,6 +150,8 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
     - `seniority`: Entry/Associate/Senior/Director/Executive（需 Sales Navigator）
     - `function`: 职能分类（需 Sales Navigator）
     - `past_company_urn`: 过往公司 URN（需已在 config/hlinkedin.json company_urns 建映射）
+    - `school_urn`: 学校 URN（需已在 config/hlinkedin.json school_urns 建映射）
+    - `industry_urn`: 行业 URN（需已在 config/hlinkedin.json industry_urns 建映射）
     """
     params = [f"keywords={quote_plus(keywords)}"]
     if geo_urn:
@@ -124,6 +162,10 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
         params.append(f"currentCompany=%5B%22{company_urn}%22%5D")
     if past_company_urn:
         params.append(f"pastCompany=%5B%22{past_company_urn}%22%5D")
+    if school_urn:
+        params.append(f"school=%5B%22{school_urn}%22%5D")
+    if industry_urn:
+        params.append(f"industry=%5B%22{industry_urn}%22%5D")
     if years:
         # LinkedIn years 参数格式：yearsMin=5&yearsMax=10 或类似
         # 实测后填入正确格式
@@ -291,6 +333,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                seniority: Optional[str] = None,
                function: Optional[str] = None,
                past_company: Optional[str] = None,
+               school: Optional[str] = None,
+               industry: Optional[str] = None,
                pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
     """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
 
@@ -320,6 +364,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         company_urn = resolve_company_urn(company)
         net = validate_network(network)
         past_company_urn = resolve_company_urn(past_company) if past_company else None
+        school_urn = resolve_school_urn(school) if school else None
+        industry_urn = resolve_industry_urn(industry) if industry else None
     except UrnValidationError as e:
         return {"ok": False, "error": str(e)}
 
@@ -367,8 +413,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
             "LinkedIn 账号基线比猎聘更敏感（方案 §4），明日恢复或 --force 风险自负。"
         )
 
-    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, past_company, page=1)
-    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, past_company, page)
+    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, page=1)
+    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, page)
     per_page = int(scfg.get("results_per_page", 10))
     max_pages = max(1, min(int(pages), 10))
     dom_cards: list[dict] = []
@@ -419,7 +465,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                     break
                 # 下一页走 URL page= 参数（比点按钮稳；搜索词与 facets 不变）
                 page.goto(build_people_search_url(str(keywords).strip(), geo_urn, net,
-                                                  company_urn, years, seniority, function, past_company_urn, pageno),
+                                                  company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, pageno),
                           wait_until="domcontentloaded", timeout=60000)
                 time.sleep(float(scfg.get("wait_results_s", 8)))
                 cap_url = captcha_check(page)

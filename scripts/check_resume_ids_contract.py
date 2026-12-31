@@ -121,6 +121,18 @@ def main() -> int:
                 v = str(c.get("slug") or "")  # LinkedIn 底稿句柄（R3 同款值核对）
                 if v:
                     draft_rids.add("linkedin:" + v)
+    # R3b（2027-01-01 C38 案）：触达开页清单 json 的 rid 必须全部命中底稿集
+    for jp in glob(str(REPO / "candidates/_lists/*开页清单*.json")):
+        try:
+            items = json.load(open(jp, encoding="utf-8"))
+        except Exception:
+            continue
+        for item in items if isinstance(items, list) else []:
+            rid = str(item.get("rid") or "")
+            if len(rid) >= 20 and draft_rids and rid not in draft_rids:
+                all_errors.append(
+                    f"{Path(jp).name}: {item.get('seq','?')}（{item.get('name','')}）rid 不在底稿集"
+                    f"——C38 案同款转写错误，用粗筛A组 ids 主清单值覆写")
     for f in files:
         if not f.exists():
             all_errors.append(f"{f}: 文件不存在")

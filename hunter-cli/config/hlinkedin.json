@@ -20,7 +20,9 @@
   "max_expand_clicks": 8,
   "wait_results_s": 8,
   "geo_urns": {},
-  "company_urns": {}
+  "company_urns": {},
+  "school_urns": {},
+  "industry_urns": {}
  },
  "greet": {
   "message_button_selectors": [
