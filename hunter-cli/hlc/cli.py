@@ -122,6 +122,8 @@ def main(argv=None) -> int:
                            help="学校 facet：同 company_urns 映射（需在 config/hlinkedin.json school_urns 建映射）")
     p_lsearch.add_argument("--industry", default=None,
                            help="行业 facet：同 company_urns 映射（需在 config/hlinkedin.json industry_urns 建映射）")
+    p_lsearch.add_argument("--job", default=None,
+                           help="职位名称筛选（当前/过往职位包含该关键词）")
     p_lsearch.add_argument("--match", default="natural", choices=["natural", "boolean"],
                            help="搜索模式：natural（自然语言，空格分隔 AND）/ boolean（支持 AND/OR/NOT/引号短语）")
     p_lsearch.add_argument("--pages", type=int, default=1,
@@ -238,6 +240,7 @@ def main(argv=None) -> int:
                                         seniority=args.seniority, function=args.function,
                                         past_company=args.past_company,
                                         school=args.school, industry=args.industry,
+                                        job=args.job,
                                         match_mode=args.match,
                                         pages=args.pages,
                                         force=args.force, keep_open=args.keep_open)
