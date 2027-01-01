@@ -142,6 +142,7 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
                             past_company_urn: Optional[str] = None,
                             school_urn: Optional[str] = None,
                             industry_urn: Optional[str] = None,
+                            job: Optional[str] = None,
                             match_mode: str = "natural",
                             page: int = 1) -> str:
     """人搜 URL（全部参数已 URN 化/校验过；发现 4 的拒绝发生在 URL 存在之前）。
@@ -153,6 +154,7 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
     - `past_company_urn`: 过往公司 URN（需已在 config/hlinkedin.json company_urns 建映射）
     - `school_urn`: 学校 URN（需已在 config/hlinkedin.json school_urns 建映射）
     - `industry_urn`: 行业 URN（需已在 config/hlinkedin.json industry_urns 建映射）
+    - `job`: 职位名称筛选（当前/过往职位包含该关键词）
     - `match_mode`: natural（默认）或 boolean（支持 AND/OR/NOT/引号短语）
     """
     params = [f"keywords={quote_plus(keywords)}"]
@@ -168,6 +170,8 @@ def build_people_search_url(keywords: str, geo_urn: Optional[str] = None,
         params.append(f"school=%5B%22{school_urn}%22%5D")
     if industry_urn:
         params.append(f"industry=%5B%22{industry_urn}%22%5D")
+    if job:
+        params.append(f"job={quote_plus(job)}")
     if years:
         # LinkedIn years 参数格式：yearsMin=5&yearsMax=10 或类似
         # 实测后填入正确格式
@@ -398,6 +402,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                past_company: Optional[str] = None,
                school: Optional[str] = None,
                industry: Optional[str] = None,
+               job: Optional[str] = None,
                match_mode: str = "natural",
                pages: int = 1, force: bool = False, keep_open: bool = False) -> dict:
     """LinkedIn 人搜（阶段一②最小可用）。与猎聘 run_search 的差异：
@@ -452,6 +457,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         requested.append(f"school={school_urn}({school})")
     if industry_urn:
         requested.append(f"industry={industry_urn}({industry})")
+    if job:
+        requested.append(f"job={job}")
     if match_mode == "boolean":
         requested.append(f"match={match_mode}")
 
@@ -483,8 +490,8 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
             "LinkedIn 账号基线比猎聘更敏感（方案 §4），明日恢复或 --force 风险自负。"
         )
 
-    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, match_mode, page=1)
-    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, match_mode, page)
+    url = build_people_search_url(str(keywords).strip(), geo_urn, net, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, job, match_mode, page=1)
+    # 注意：参数顺序对应 build_people_search_url(keywords, geo_urn, network, company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, job, match_mode, page)
     per_page = int(scfg.get("results_per_page", 10))
     max_pages = max(1, min(int(pages), 10))
     dom_cards: list[dict] = []
@@ -535,7 +542,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                     break
                 # 下一页走 URL page= 参数（比点按钮稳；搜索词与 facets 不变）
                 page.goto(build_people_search_url(str(keywords).strip(), geo_urn, net,
-                                                  company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, pageno),
+                                                  company_urn, years, seniority, function, past_company_urn, school_urn, industry_urn, job, match_mode, pageno),
                           wait_until="domcontentloaded", timeout=60000)
                 time.sleep(float(scfg.get("wait_results_s", 8)))
                 cap_url = captcha_check(page)
