@@ -117,6 +117,140 @@ def resolve_industry_urn(industry: Optional[str]) -> Optional[str]:
     return str(urn)
 
 
+def try_resolve_urn(urn_map_type: str, name: str) -> Optional[str]:
+    """尝试解析 URN，但不抛异常（用于自动提取后回填）。
+
+    urn_map_type: geo/company/school/industry
+    name: 中文名
+    """
+    if not name:
+        return None
+    c = str(name).strip()
+    if c.isdigit():
+        return c
+    return _urn_map().get(urn_map_type, {}).get(c)
+
+
+# ---------------------------------------------------------------- 自动 URN 提取
+
+def _extract_urns_from_url(url: str) -> dict:
+    """从搜索结果 URL 中提取 URN 参数。
+
+    LinkedIn URL 格式：
+    - geoUrn=%5B%22102890883%22%5D (编码后为 %5B%22 102890883 %22%5D)
+    - currentCompany=%5B%2210053643%22%5D
+    - pastCompany=%5B%2210581233%22%5D
+    - school=%5B%22102454443%22%5D
+    - industry=%5B%22xxx%22%5D
+    """
+    urns = {}
+    # 解析 URL 参数
+    from urllib.parse import urlparse, parse_qs
+    parsed = urlparse(url)
+    params = parse_qs(parsed.query)
+
+    # 提取 geoUrn
+    if 'geoUrn' in params:
+        geo_urn = params['geoUrn'][0]
+        # 解码 %5B%22xxx%22%5D -> ["xxx"]
+        import urllib.parse
+        geo_urn = urllib.parse.unquote(geo_urn)
+        # 提取数字 URN
+        match = re.search(r'"(\d+)"', geo_urn)
+        if match:
+            urns['geo'] = match.group(1)
+
+    # 提取 currentCompany
+    if 'currentCompany' in params:
+        company_urn = params['currentCompany'][0]
+        company_urn = urllib.parse.unquote(company_urn)
+        match = re.search(r'"(\d+)"', company_urn)
+        if match:
+            urns['company'] = match.group(1)
+
+    # 提取 pastCompany
+    if 'pastCompany' in params:
+        past_company_urn = params['pastCompany'][0]
+        past_company_urn = urllib.parse.unquote(past_company_urn)
+        match = re.search(r'"(\d+)"', past_company_urn)
+        if match:
+            urns['past_company'] = match.group(1)
+
+    # 提取 school
+    if 'school' in params:
+        school_urn = params['school'][0]
+        school_urn = urllib.parse.unquote(school_urn)
+        match = re.search(r'"(\d+)"', school_urn)
+        if match:
+            urns['school'] = match.group(1)
+
+    # 提取 industry
+    if 'industry' in params:
+        industry_urn = params['industry'][0]
+        industry_urn = urllib.parse.unquote(industry_urn)
+        match = re.search(r'"(\d+)"', industry_urn)
+        if match:
+            urns['industry'] = match.group(1)
+
+    return urns
+
+
+def _update_urn_map(urns: dict, entity_type: str, entity_name: str) -> bool:
+    """更新配置中的 URN 映射表。
+
+    entity_type: geo/company/school/industry
+    entity_name: 中文名（如"上海"、"华为"、"清华大学"）
+    """
+    # 直接操作 config/hlinkedin.json 文件（不依赖 config.save_config）
+    config_path = config.CONFIG_PATH
+    if not config_path.exists():
+        return False
+
+    try:
+        with open(config_path, 'r', encoding='utf-8') as f:
+            cfg = json.load(f)
+    except Exception:
+        return False
+
+    scfg = cfg.get("search", {})
+    urn_key = f"{entity_type}_urns"
+    urn_map = scfg.get(urn_key, {})
+
+    if entity_name in urn_map and urn_map[entity_name] == urns.get(entity_type):
+        return False  # 已存在且相同
+
+    urn_map[entity_name] = urns.get(entity_type)
+    scfg[urn_key] = urn_map
+    cfg["search"] = scfg
+
+    try:
+        with open(config_path, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception:
+        return False
+
+
+def resolve_urns_from_search(url: str, entity_type: str, entity_name: str) -> bool:
+    """从搜索结果 URL 自动提取 URN 并回填到配置。
+
+    在 run_search 完成后调用，自动学习 URN 映射。
+
+    Args:
+        url: 搜索结果 URL
+        entity_type: geo/company/school/industry
+        entity_name: 中文名
+
+    Returns:
+        bool: 是否成功提取并更新
+    """
+    urns = _extract_urns_from_url(url)
+    if entity_type not in urns:
+        return False
+
+    return _update_urn_map(urns, entity_type, entity_name)
+
+
 def validate_network(network: Optional[str]) -> Optional[str]:
     """network facet token 校验（发现 5）：F/S/O 逗号分隔；非法直接报错不导航。"""
     if not network:
@@ -582,6 +716,33 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
             _note_throttle_backoff(cfg, None)
             risk.stop("search", f"结果页最终被拦截：{cap_url}")
             return {"ok": False, "error": f"结果页最终被拦截（{cap_url}）；本轮不做成功返回。今天停。"}
+
+        # 自动提取 URN 并回填配置（当用户用明文搜索时）
+        if city and not city.isdigit():
+            try:
+                resolve_urns_from_search(final_url, "geo", city)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️ 自动提取城市 URN 失败：{e}", file=__import__("sys").stderr)
+        if company and not company.isdigit():
+            try:
+                resolve_urns_from_search(final_url, "company", company)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️ 自动提取公司 URN 失败：{e}", file=__import__("sys").stderr)
+        if past_company and not past_company.isdigit():
+            try:
+                resolve_urns_from_search(final_url, "company", past_company)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️ 自动提取过往公司 URN 失败：{e}", file=__import__("sys").stderr)
+        if school and not school.isdigit():
+            try:
+                resolve_urns_from_search(final_url, "school", school)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️ 自动提取学校 URN 失败：{e}", file=__import__("sys").stderr)
+        if industry and not industry.isdigit():
+            try:
+                resolve_urns_from_search(final_url, "industry", industry)
+            except Exception as e:  # noqa: BLE001
+                print(f"⚠️ 自动提取行业 URN 失败：{e}", file=__import__("sys").stderr)
 
     # 节流证据（发现 9）：成功的轮次也要记录「被 429/999 打过脸」的事实
     throttle = linkedin_throttle_check(page)
