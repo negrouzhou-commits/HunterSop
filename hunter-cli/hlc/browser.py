@@ -15,7 +15,7 @@ from typing import Optional
 
 from patchright.sync_api import sync_playwright
 
-from . import config, risk
+from . import config, deadline, risk
 
 CHROME_HINTS = [
     # macOS
@@ -175,10 +175,14 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
     回退模式整段拉起→关闭（keep_open 无效，进程退出上下文即关）。
     """
     risk.guard(command)
-    config.load_config()
+    cfg = config.load_config()
     config.PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 
     from . import daemon  # 函数内导入，避免与 daemon → browser 的环
+
+    # 2027-01-02：浏览器阶段硬超时兜底——CDP 半死时协议调用可无限阻塞（本案 R2 挂 2h 实证），
+    # 单点 wait 的 timeout 管不到这里。节奏等待（长歇/退避）在 attach 前，不吃本额度。
+    deadline.arm_from_config(cfg)
 
     info = daemon.status()
     if info.get("running"):
@@ -210,6 +214,7 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
                 pw.stop()
             except Exception:  # noqa: BLE001, S110
                 pass
+            deadline.disarm()
         return
 
     # —— 回退：无常驻守护，老逻辑（拉起→执行→关闭）——
@@ -235,6 +240,7 @@ def open_browser(command: str, accept_slower_launch: bool = True, keep_open: boo
             pw.stop()
         except Exception:  # noqa: BLE001, S110
             pass
+        deadline.disarm()
 
 
 def close_tabs(res_ids: list[str]) -> list[str]:
@@ -250,6 +256,7 @@ def close_tabs(res_ids: list[str]) -> list[str]:
         return []
     closed = []
     pw = sync_playwright().start()
+    deadline.arm_from_config(config.load_config())  # 2027-01-02：CDP 枚举同属僵死家族
     try:
         conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
         ctx = conn.contexts[0] if conn.contexts else None
@@ -271,6 +278,7 @@ def close_tabs(res_ids: list[str]) -> list[str]:
                     pass
         conn.close()
     finally:
+        deadline.disarm()
         pw.stop()
     return closed
 
@@ -290,6 +298,7 @@ def list_tabs() -> list[dict]:
         return []
     out: list[dict] = []
     pw = sync_playwright().start()
+    deadline.arm_from_config(config.load_config())  # 2027-01-02：CDP 枚举同属僵死家族
     try:
         conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
         import re as _re
@@ -312,6 +321,7 @@ def list_tabs() -> list[dict]:
                 out.append(item)
         conn.close()
     finally:
+        deadline.disarm()
         pw.stop()
     return out
 

@@ -132,7 +132,8 @@ DEFAULTS = {
     "pace": {"min_delay_s": 0.6, "max_delay_s": 1.8, "search_min_interval_s": 15,
              "batch_rest_every": 3, "batch_rest_min_s": 360, "batch_rest_max_s": 720,
              "captcha_backoff_min_s": 1800, "captcha_backoff_max_s": 3600},
-    "limits": {"max_interactive_logins_per_24h": 3, "login_timeout_s": 180},
+    "limits": {"max_interactive_logins_per_24h": 3, "login_timeout_s": 180,
+               "browser_deadline_s": 900},
 }
 
 # LinkedIn 默认配置（2026-12-31 初值；选择器由真实页面盘点后补进 config/hlinkedin.json，
@@ -163,7 +164,7 @@ LINKEDIN_DEFAULTS = {
              "resume_min_interval_s": 20, "greet_min_interval_s": 120},
     "limits": {"max_interactive_logins_per_24h": 2, "login_timeout_s": 180,
                "max_searches_per_day": 20, "max_resumes_per_day": 60, "max_greets_per_day": 30,
-               "max_daily_activity": 150},
+               "max_daily_activity": 150, "browser_deadline_s": 900},
 }
 
 DEFAULTS_BY_PLATFORM = {"liepin": DEFAULTS, "linkedin": LINKEDIN_DEFAULTS}
