@@ -256,6 +256,24 @@ def resolve_rid_by_keywords(keywords: str) -> tuple[Optional[str], list[dict]]:
     return None, matches
 
 
+
+
+def _save_raw(text: str, rid: str, url: str, title: str, source: str) -> str:
+    """单发细抓成功即落盘 _raw（对齐批量行为；命名满足 SEQ_RE _A<纯数字> 约定，HHMMSS 充当序号）。"""
+    try:
+        raw_dir = _candidates_root() / "_raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        day = datetime.now().strftime("%Y-%m-%d")
+        seq = datetime.now().strftime("%H%M%S")
+        path = raw_dir / f"{day}_单发细抓_A{seq}.json"
+        path.write_text(json.dumps({
+            "ok": True, "url": url, "title": title, "text": text[:60000],
+            "source": source, "res_id_encode": rid,
+        }, ensure_ascii=False, indent=1), encoding="utf-8")
+        return str(path)
+    except Exception as e:  # noqa: BLE001
+        return f"落盘失败：{type(e).__name__}: {e}"
+
 def _rid_gate(rid: str, allow_unknown: bool) -> Optional[dict]:
     """返回 None = 放行；返回 dict = 拒绝回执（含自纠错提示：打印底稿中的相近编号）。"""
     if not rid:
@@ -441,6 +459,7 @@ def run_resume(url: str = None, force: bool = False, use_api: bool = False,
                             "dialogs": [],
                             "text": text[:60000],
                             "source": "api",
+                            "saved_path": _save_raw(text, rid, url, f"API:{rid}", "api"),
                         }
                     else:
                         print(f"API 返回文本过短（{len(text)}），回退页面模式", file=sys.stderr)
@@ -506,4 +525,5 @@ def run_resume(url: str = None, force: bool = False, use_api: bool = False,
             "dialogs": alerts,
             "text": text[:60000],
             "source": "page",
+            "saved_path": _save_raw(text, str(rid or ""), page.url, page.title(), "page"),
         }
