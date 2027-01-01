@@ -9,7 +9,9 @@
   - 风控/登录/崩溃错误: 写 STOP 文件 → 所有 worker 每份前检查即退
     （含 TargetClosedError/Connection closed/Browser closed——Chrome 渲染进程崩了
      继续发请求只会空转烧配额）
-  - 成功即 closetab（只关自己的 rid，多进程安全）
+  - 成功即 closetab（只关自己的 rid，多进程安全）；--keep-open 时保留页面
+    （2027-01-01 加：起因 B 组细抓后 30 分钟人工要复看同 5 人，"抓完即关+回头重开"
+    = 同一页面两次平台访问。批量后要当场人工看的批次用 --keep-open）
   - ⚠️ hlc resume 自带节奏（resume_pace.json：最小间隔 30s+随机补齐 + 每日 150 上限 +
     冷却；账号日总量走 activity 分档闸门——敏感期 ≤25 / 常态爬坡档，硬顶 150）；
     并发数建议 ≤3，本脚本的 10-15s sleep 是兜底（hlc 内部 sleep 会叠加）
@@ -139,7 +141,7 @@ def parse_ids_lines(lines) -> tuple[list, "str | None"]:
 
 
 def worker(wid: int, rows: list[tuple[str, str, str]], n_workers: int, api: bool,
-           stop_file: Path, hlc: str) -> None:
+           stop_file: Path, hlc: str, close_after: bool = False) -> None:
     """单 worker：取模分片（i % N == wid % N），错峰启动，随机间隔。"""
     # 启动错峰：worker i 延迟 i*3 + 随机 0-5s（与 bash 版一致， RANDOM%6）
     time.sleep(wid * 3 + random.randint(0, 5))
@@ -187,7 +189,7 @@ def worker(wid: int, rows: list[tuple[str, str, str]], n_workers: int, api: bool
                     f"{time.strftime('%F %T')} w{wid} seq={seq}\n", encoding="utf-8")
                 return
         else:
-            if not api:  # API 模式不开页面，无需关
+            if not api and close_after:  # API 模式不开页面；默认保留，--close-after 才关
                 try:
                     subprocess.run([hlc, "closetab", rid], capture_output=True,
                                    env=hlc_env(), timeout=30)
@@ -205,6 +207,11 @@ def main() -> int:
     ap.add_argument("prefix")
     ap.add_argument("day", nargs="?", default=None, help="日期（默认今天，%%F 即 YYYY-MM-DD）")
     ap.add_argument("--api", action="store_true", help="API 模式（需常驻浏览器在跑）")
+    ap.add_argument("--close-after", action="store_true",
+                    help="细抓成功后即关标签页（超大批量 >30 人防堆积——车泰斗 67 人案内存教训；"
+                    "默认保留供人工复看/评分工作台）")
+    ap.add_argument("--keep-open", action="store_true",
+                    help="强制保留全部标签页（覆盖 >20 人自动关页规则，内存自负）")
     a = ap.parse_args()
 
     ids_path = Path(a.ids_file)
@@ -215,6 +222,12 @@ def main() -> int:
         return 2
 
     rows, parse_err = parse_ids_lines(ids_path.read_text(encoding="utf-8").splitlines())
+    # 批量大小自动切换（2027-01-01 机器判定，不靠人记）：>20 人自动抓完即关
+    # （车泰斗 67 人案内存教训），≤20 人默认保留（复看工作台）；--keep-open 显式覆盖。
+    if len(rows) > 20 and not a.keep_open and not a.close_after:
+        a.close_after = True
+        print(f"⚠️ 批量 {len(rows)} 人 >20：自动启用抓完即关（内存保护）。"
+              f"要保留复看用 --keep-open（内存自负）", file=sys.stderr)
     if parse_err:
         print(parse_err, file=sys.stderr)
         return 2
@@ -235,7 +248,7 @@ def main() -> int:
 
     import threading
     threads = [threading.Thread(target=worker,
-                                args=(w, rows, n, a.api, stop_file, hlc), daemon=False)
+                                args=(w, rows, n, a.api, stop_file, hlc, a.close_after), daemon=False)
                for w in range(n)]
     for t in threads:
         t.start()

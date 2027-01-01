@@ -838,16 +838,104 @@ def parse_slug(ref: str) -> str:
     raise ValueError(f"无法解析 LinkedIn 句柄：{ref!r}（支持 https://www.linkedin.com/in/<slug>/ 或裸 slug）")
 
 
-def run_profile(ref: str, force: bool = False) -> dict:
+# ---- slug membership 闸门（2027-01-01，与猎聘 rid 闸门同款下沉）----
+# 编造的 slug 不返回壳页而是**静默抓错人**（三校验全绿），比猎聘编尾更阴险——
+# 合法 slug 来源 = 搜索底稿 cards[].slug（机器写入）。
+
+_CANDIDATES_DIR = None  # 测试重定向协议（None = 仓库 candidates/，与 resume 同款）
+
+
+def _lists_root():
+    """与 resume._candidates_root 同协议：_CANDIDATES_DIR 指向 candidates 等价根。"""
+    from pathlib import Path
+    d = Path(_CANDIDATES_DIR) if _CANDIDATES_DIR else config.BASE_DIR.parent / "candidates"
+    return d / "_lists"
+
+
+def _known_slugs() -> set:
+    """全部合法 slug：candidates/_lists/*.json 的 cards[].slug / profile_url。"""
+    root = _lists_root()
+    slugs: set = set()
+    if not root.is_dir():
+        return slugs
+    for fp in root.glob("*.json"):
+        try:
+            d = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        for c in (d.get("cards") if isinstance(d, dict) else d) or []:
+            if isinstance(c, dict):
+                v = str(c.get("slug") or "")
+                if v:
+                    slugs.add(v)
+    return slugs
+
+
+def resolve_slug_by_keywords(keywords: str) -> tuple[Optional[str], list[dict]]:
+    """按语义键（姓名 公司）在 LinkedIn 底稿解析 slug（Agent 命令行零随机字符）。"""
+    kws = [k for k in str(keywords or "").split() if k]
+    if not kws:
+        return None, []
+    root = _lists_root()
+    matches: list[dict] = []
+    if root.is_dir():
+        for fp in sorted(root.glob("*.json")):
+            try:
+                d = json.loads(fp.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            for c in (d.get("cards") if isinstance(d, dict) else d) or []:
+                if not isinstance(c, dict):
+                    continue
+                slug = str(c.get("slug") or "")
+                txt = str(c.get("text") or "")
+                if slug and all(k in txt for k in kws):
+                    lines = txt.split("\n")
+                    # 同一人在多份底稿重复出现（同 slug 多张卡）→ 去重后再判唯一
+                    if slug not in {m["slug"] for m in matches}:
+                        matches.append({"slug": slug, "name": lines[0][:12] if lines else "?",
+                                        "file": fp.name})
+    if len(matches) == 1:
+        return matches[0]["slug"], []
+    return None, matches
+
+
+def _slug_gate(slug: str, allow_unknown: bool) -> Optional[dict]:
+    """None = 放行；dict = 拒绝回执。slack：底稿外的 slug 只在 LinkedIn 回执底稿存在时拦截。"""
+    if allow_unknown or not slug:
+        return None
+    known = _known_slugs()
+    if not known or slug in known:
+        # known 为空（还没有任何 LinkedIn 底稿）时不拦——闸门依赖底稿存在
+        return None
+    pre = slug[:10].lower()
+    near = sorted(s for s in known if s.lower().startswith(pre))[:3]
+    hint = f"底稿中相近 slug：{'、'.join(near)}。" if near else ""
+    return {
+        "ok": False,
+        "error": (
+            f"slug「{slug}」不在任何 LinkedIn 搜索底稿中（手写/编造嫌疑；错 slug 会静默抓错人，"
+            f"比猎聘壳页更危险）。{hint}"
+            f"修复：从底稿 cards[].slug 机器直拷，或用回执里的 profile_url 原样传入。"
+            f"确属新句柄（手动浏览发现、尚未落底稿）：加 --allow-unknown-rid 跳过。"
+        ),
+    }
+
+
+def run_profile(ref: str, force: bool = False, allow_unknown_rid: bool = False) -> dict:
     """LinkedIn 个人页细抓（阶段一③）：读 DOM 分 section 文本，对齐猎聘 run_resume 回执。
 
     - 完整性标记（发现 7）：experience/education/skills 各区「Show more」展开；
       展开按钮仍存在 = list_incomplete，回执带 section_errors；
     - 三校验平移：非登录页 + 正文长度 >500 + url 含 slug；
     - 产出 candidates/_raw/ 由上层批处理负责（同猎聘：hlc 只回执，落盘归批脚本）。
+    - slug 闸门（2027-01-01）：编造 slug 会静默抓错人，底稿存在时强制值核对。
     """
     cfg = config.load_config()
     slug = parse_slug(ref)
+    blocked = _slug_gate(slug, allow_unknown_rid)
+    if blocked:
+        return blocked
     url = f"https://www.linkedin.com/in/{slug}/"
 
     # 节奏：复用 search_pace 的冷却 + resume 最小间隔（linkedin pace.resume_min_interval_s）

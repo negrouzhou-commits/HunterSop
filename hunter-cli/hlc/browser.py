@@ -275,6 +275,47 @@ def close_tabs(res_ids: list[str]) -> list[str]:
     return closed
 
 
+def list_tabs() -> list[dict]:
+    """枚举常驻 Chrome 已开标签页（零平台访问、零配额——纯 CDP 枚举，不导航不刷新）。
+
+    2027-01-01 加：起因「打开 X」类请求不查存量重复烧配额（B 组细抓后 30 分钟，
+    同 5 人又被 resume 重开一遍，白烧 5 次）。任何批量开页前先跑这个对账。
+    返回 [{url, title, rid?, slug?}]；无常驻浏览器返回空列表。
+    """
+    from . import daemon  # 函数内导入，避免环
+
+    info = daemon.status()
+    if not info.get("running"):
+        print("无常驻浏览器在运行（hlc daemon status 看详情）", file=sys.stderr)
+        return []
+    out: list[dict] = []
+    pw = sync_playwright().start()
+    try:
+        conn = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{info['port']}", timeout=15000)
+        import re as _re
+        for ctx in conn.contexts:
+            for pg in ctx.pages:
+                url = pg.url or ""
+                if not url.startswith("http"):
+                    continue
+                item = {"url": url, "title": ""}
+                try:
+                    item["title"] = pg.title() or ""
+                except Exception:  # noqa: BLE001
+                    pass
+                m = _re.search(r"res_id_encode=([A-Za-z0-9]+)", url)
+                if m:
+                    item["rid"] = m.group(1)
+                m = _re.search(r"linkedin\.com/in/([A-Za-z0-9._%-]+)", url)
+                if m:
+                    item["slug"] = m.group(1)
+                out.append(item)
+        conn.close()
+    finally:
+        pw.stop()
+    return out
+
+
 def human_pause(cfg: dict, multiplier: float = 1.0) -> None:
     pace = cfg.get("pace", {})
     lo = float(pace.get("min_delay_s", 0.6)) * multiplier

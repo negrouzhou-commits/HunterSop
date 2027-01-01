@@ -84,18 +84,28 @@ def main(argv=None) -> int:
     p_search.add_argument("--force", action="store_true", default=False,
                           help="越过每日搜索上限强行继续（2026-12-19 实测当日 51 次触发账号异常告警，默认超限即硬停）")
     p_resume = sub.add_parser("resume", help="读取简历详情页文本（常驻模式下页面保持打开 + 驻留滚动拟真）", parents=[common])
-    p_resume.add_argument("url", help="简历详情页 URL")
+    p_resume.add_argument("target", nargs="+",
+                          help="语义地址（首选）：姓名 公司 等关键词，如 `hlc resume 毛 九洲君合`——"
+                          "hlc 从底稿唯一命中后自动解析编号（Agent 命令行零随机字符）。"
+                          "也接受完整 URL（人类后门，编号走闸门）")
     p_resume.add_argument("--force", action="store_true", default=False,
                           help="越过细抓节奏限制（冷却/每日上限/最小间隔）强行继续，风险自负")
     p_resume.add_argument("--api", action="store_true", default=False,
                           help="API 模式：直接调 resume-view 接口拿 JSON（不开页面、零渲染），风控面最小；"
                                "需要常驻浏览器（hlc daemon start），失败自动回退页面模式")
+    p_resume.add_argument("--allow-unknown-rid", action="store_true", default=False,
+                          help="跳过「编号必须在底稿/档案中」闸门——仅限插件/人工通道的新编号；"
+                          "手抄必错（4 起事故实证），默认拒收")
     p_closetab = sub.add_parser("closetab", help="按 res_id 关闭常驻浏览器里的简历标签页（评分不过线清场）", parents=[common])
+    sub.add_parser("tabs", help="枚举常驻浏览器已开标签页（零平台访问零配额；批量开页前先查防重复烧配额）", parents=[common])
     p_closetab.add_argument("res_ids", nargs="+", help="search 结果里的 resume_id，可多个")
     p_greet = sub.add_parser("greet", help="打开候选人沟通框（默认只填不发，发送键留给人）", parents=[common])
-    p_greet.add_argument("resume_id", help="search 结果里的 resume_id")
+    p_greet.add_argument("target", nargs="+",
+                         help="语义地址（姓名 公司，如 `hlc greet 刘 泸州金宸`）或裸 resume_id（人类后门）")
     p_greet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
     p_greet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
+    p_greet.add_argument("--allow-unknown-rid", action="store_true", default=False,
+                         help="跳过「编号必须在底稿中」闸门（同 resume；仅限插件/人工通道新编号）")
     p_greet.add_argument("--force", action="store_true", default=False,
                           help="越过打招呼节奏限制（冷却/每日上限/最小间隔）强行继续，风险自负")
     p_sniff = sub.add_parser("sniff", help="监听页面接口（逆向辅助）", parents=[common])
@@ -133,15 +143,20 @@ def main(argv=None) -> int:
     p_lsearch.add_argument("--force", action="store_true", default=False,
                            help="越过节奏/上限强行继续，风险自负")
     p_lprofile = sub.add_parser("l-profile", help="LinkedIn 个人页细抓（等价 --platform linkedin profile）", parents=[common])
-    p_lprofile.add_argument("ref", help="个人页 URL（https://www.linkedin.com/in/<slug>/）或裸 slug")
+    p_lprofile.add_argument("ref", help="语义地址（姓名 公司，如 `hlc l-profile 盖春峰 京东安联`）、"
+                            "个人页 URL 或裸 slug（后两者为人类后门，slug 走闸门）")
     p_lprofile.add_argument("--force", action="store_true", default=False,
                             help="越过细抓节奏限制强行继续，风险自负")
+    p_lprofile.add_argument("--allow-unknown-rid", action="store_true", default=False,
+                            help="跳过「slug 必须在底稿中」闸门——错 slug 会静默抓错人，默认拒收")
     p_lgreet = sub.add_parser("l-greet", help="LinkedIn 打招呼（只填不发，发送键留给人——猎聘 greet 同构）", parents=[common])
-    p_lgreet.add_argument("ref", help="个人页 URL 或裸 slug")
+    p_lgreet.add_argument("ref", help="语义地址（姓名 公司）、个人页 URL 或裸 slug（人类后门）")
     p_lgreet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
     p_lgreet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
     p_lgreet.add_argument("--force", action="store_true", default=False,
                           help="越过打招呼节奏限制强行继续，风险自负")
+    p_lgreet.add_argument("--allow-unknown-rid", action="store_true", default=False,
+                          help="跳过「slug 必须在底稿中」闸门（同 l-profile）")
     p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
     p_risk.add_argument("--clear", action="store_true")
     p_risk.add_argument("--confirm-agent-flag", action="store_true",
@@ -222,7 +237,10 @@ def main(argv=None) -> int:
                 for r in results:
                     _emit(r, False)
         elif args.cmd == "resume":
-            _emit(resume_mod.run_resume(args.url, force=args.force, use_api=args.api), args.json)
+            _emit(resume_mod.run_resume(" ".join(args.target), force=args.force, use_api=args.api,
+                               allow_unknown_rid=args.allow_unknown_rid), args.json)
+        elif args.cmd == "tabs":
+            _emit({"ok": True, "tabs": browser_mod.list_tabs()}, args.json)
         elif args.cmd == "closetab":
             closed = browser_mod.close_tabs(args.res_ids)
             _emit({"ok": True,
@@ -230,7 +248,8 @@ def main(argv=None) -> int:
                    "closed": closed,
                    "not_found": [r for r in args.res_ids if r not in closed]}, args.json)
         elif args.cmd == "greet":
-            _emit(greet_mod.run_greet(args.resume_id, args.message, args.wait, force=args.force), args.json)
+            _emit(greet_mod.run_greet(" ".join(args.target), args.message, args.wait, force=args.force,
+                               allow_unknown_rid=args.allow_unknown_rid), args.json)
         elif args.cmd == "sniff":
             _emit(sniff_mod.run_sniff(args.url, args.duration), args.json)
         elif args.cmd == "l-search":
@@ -248,10 +267,12 @@ def main(argv=None) -> int:
             return 0 if r.get("ok") else 1
         elif args.cmd == "l-profile":
             from . import linkedin as linkedin_mod
-            _emit(linkedin_mod.run_profile(args.ref, force=args.force), args.json)
+            _emit(linkedin_mod.run_profile(args.ref, force=args.force,
+                                     allow_unknown_rid=args.allow_unknown_rid), args.json)
         elif args.cmd == "l-greet":
             from . import l_greet as l_greet_mod
-            _emit(l_greet_mod.run_greet(args.ref, args.message, args.wait, force=args.force), args.json)
+            _emit(l_greet_mod.run_greet(args.ref, args.message, args.wait, force=args.force,
+                                   allow_unknown_rid=getattr(args, 'allow_unknown_rid', False)), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)

@@ -59,6 +59,8 @@ metadata:
 5.5. **新功能冒烟测试（2026-12-25 确立）**：任何 hlc 新参数/新交互（如 --job 多词、--match、新筛选器）首次上生产前，先 `--pages 1` 小样跑一次验证行为（回执 keyword/applied_filters/卡片内容三核对），确认无误再正式跑。当天私域案 5 次废跑（配额 8 次白烧）全部源于「新功能直接上生产」。
 5. **res_id 机器直拷**：细抓脚本里的 res_id 一律从 `candidates/_lists/*.json` 的 `cards[].resume_id` / `items[].encodeResId` 抽取（`python3 scripts/hlc_resume_ids.py gen <底稿.json>` 生成脚本行；生成后 `python3 scripts/hlc_resume_ids.py check <细抓.sh> <底稿.json...>` 校验），**禁止手抄 24 位随机串**（2026-12-23 阿\*\* 抄错一位白耗 2 次细抓）。
 
+   **已进机器层（2027-01-01 第 4 起事故后终版）——语义寻址**：Agent 命令行只写语义地址（`hlc resume 毛 九洲君合`、`hlc greet 刘 泸州金宸`、`hlc l-profile 盖春峰 京东安联`），编号由 hlc 从底稿卡片唯一命中后机器解析——随机串只在机器之间流转。裸编号/URL 仅人类后门（membership 闸门拒收不在底稿/\_raw/结构化档案的编号，`--allow-unknown-rid` 逃生门使用必记账）。档案正文里的 res_id 链接由 verify 门禁 5 R4 审计（mtime ≤3 天活跃档案）。
+
 6. **搜索节奏防抖（2026-12-24 华金案后加固）**：`hlc search` 现在把节奏持久化在 `state/search_pace.json`：连续成功搜索 3 次 → 下一次强制随机长歇 6–12 分钟；触发验证码/账号异常 → 下次搜索前强制随机退避 30–60 分钟（连续触发退避区间翻倍，封顶 4 倍）。**不要用 `--force` 跳过这些等待**；多条独立 `hlc search` 命令也共享同一计数，不能靠拆命令绕过长歇。
    搜索回执必看 `page_title` / `url`：出现 `安全中心` / `safe.liepin.com` / `captcha` 就判 FAIL，哪怕 cards>0（翻页中途被劫持时页面会停在验证码页，hlc 曾误报 ok）。
 

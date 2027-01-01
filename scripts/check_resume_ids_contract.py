@@ -14,6 +14,10 @@ hlc_resume_ids.py gen 曾输出带引号行（"rid|seq|desc"），而旧 resume_
       - 整行 ≥3 个 | 分段（rid|seq|desc）
       - 行内无空格开头（防手抄缩进）
   R2  无重复 rid（批处理断点续跑按文件名去重，重复行会互相覆盖输出）
+  R4  活跃案件档案（mtime ≤3 天）正文的 res_id_encode= 链接必须命中
+      底稿集 ∪ _raw 文件名 ∪ candidates/*.md——B19/A8 类「档案里抄错一位」；
+      行内含 已隐藏/失效/除名/留档不修 豁免词的跳过（历史除名记录）；
+      mtime >3 天的历史档案不扫（存量底稿缺失不翻旧账）
 
 用法：
   python3 scripts/check_resume_ids_contract.py            # 校验全部 ids 文件
@@ -133,6 +137,39 @@ def main() -> int:
                 all_errors.append(
                     f"{Path(jp).name}: {item.get('seq','?')}（{item.get('name','')}）rid 不在底稿集"
                     f"——C38 案同款转写错误，用粗筛A组 ids 主清单值覆写")
+    # R4（2027-01-01）：活跃案件档案正文 rid 值核对（B19/A8 类档案抄错）
+    import time as _time
+    _EXEMPT = ("已隐藏", "失效", "除名", "留档不修")
+    aux_rids: set[str] = set(draft_rids)
+    for fp in glob(str(REPO / "candidates/_raw/*")):
+        for tok in re.findall(r"[0-9A-Za-z]{20,}", Path(fp).stem):
+            aux_rids.add(tok)
+    for fp in glob(str(REPO / "candidates/*.md")):
+        try:
+            t = open(fp, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        for m in re.finditer(r"res_id_encode[\"':=\s]+([0-9A-Za-z]{20,})", t):
+            aux_rids.add(m.group(1))
+    cutoff = _time.time() - 3 * 86400
+    for mp in glob(str(REPO / "案件/案件档案*.md")):
+        mp_path = Path(mp)
+        if mp_path.stat().st_mtime < cutoff:
+            continue  # 历史档案不翻旧账
+        try:
+            lines = open(mp, encoding="utf-8", errors="replace").read().splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            for m in re.finditer(r"res_id_encode=([0-9A-Za-z]{20,})", ln):
+                rid = m.group(1)
+                if rid in aux_rids:
+                    continue
+                if any(w in ln for w in _EXEMPT):
+                    continue
+                all_errors.append(
+                    f"{mp_path.name}: res_id_encode={rid[:8]}…（{len(rid)} 位）在底稿/_raw/结构化档案中"
+                    f"均不存在 → 档案抄坏（B19/A8 类：差一两位）。修复：底稿机器核对后订正档案")
     for f in files:
         if not f.exists():
             all_errors.append(f"{f}: 文件不存在")

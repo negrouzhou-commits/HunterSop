@@ -89,6 +89,8 @@ hlc search --company 深南电路 --company 胜宏科技 --pages 2   # 公司定
 hlc search --job 渠道总监 --job 社群运营 --pages 2           # 职位名称框（比关键词框精准一个量级）
 hlc resume "<简历详情页URL>" --json
 hlc greet <resume_id> --message "..."   # 打开沟通框，只填不发（发送键留给人）
+hlc resume <姓名 公司>       # 语义寻址细抓（首选：命令行零随机字符，hlc 从底稿解析编号）
+hlc tabs                     # 枚举常驻浏览器已开简历标签（零配额；开页前先查防重复烧配额）
 hlc closetab <res_id>        # 关掉 <62 分候选人的常驻标签页
 hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 ```
@@ -100,6 +102,8 @@ hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 - `--pages 2~3` —— 只抓第 1 页不算跑过。默认 1 页 = 30 卡；`count_dom ≥30` 或 `hint_pages` 说「还有」必须翻页。**每多翻一页计入每日量控。**
 - `--company` —— 公司定向必须真跑多公司组合搜，不能拿「公司名 + 渠道」关键词框逐家搜。
 - **旧案档案里的搜索记录是历史快照，不是当前用法。** 以 `hlc search --help` 和本文为准。
+
+**编号纪律（2027-01-01 机器层）**：Agent 用语义地址（姓名+公司）调 resume/greet/l-profile，24 位编号由 hlc 从底稿机器解析；裸编号被闸门校验（不在底稿=拒收，`--allow-unknown-rid` 记账逃生）；批量脚本 >20 人自动抓完即关、≤20 人默认保留复看。
 
 **细抓并发**（151 人串行 3h → 并发 ~20min；跨平台 2026-12-28 起）：
 ```bash

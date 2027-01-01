@@ -128,14 +128,30 @@ def _modal_visible(page) -> bool:
     return False
 
 
-def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool = False) -> dict:
+def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool = False,
+              allow_unknown_rid: bool = False) -> dict:
     """LinkedIn 打招呼：slug/URL → 个人页 → Message 按钮 → 可选填话术 → 等发送。
 
     与猎聘 greet.run_greet 同契约：ok/filled/sent/message。
     """
     cfg = config.load_config()
     gcfg = cfg.get("greet", {})
+    # 统一寻址（2027-01-01）：语义键（姓名 公司）→ 底稿唯一命中；URL/裸 slug = 人类后门走闸门
+    import re as _re
+    from .linkedin import resolve_slug_by_keywords, _slug_gate
+    if ref and not str(ref).startswith("http") and "/" not in str(ref) \
+            and not _re.fullmatch(r"[A-Za-z0-9._%-]{3,}", str(ref)):
+        slug_resolved, cands = resolve_slug_by_keywords(str(ref))
+        if not slug_resolved:
+            listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in (cands or [])[:5])
+            return {"ok": False, "error": f"l-greet 语义键 {ref!r} "
+                    f"{'无命中' if not cands else f'命中 {len(cands)} 人不唯一：' + listing}——换「姓名 公司」组合"}
+        ref = slug_resolved
+        print(f"[语义寻址] {ref!r} → {slug_resolved}", file=sys.stderr)
     slug = parse_slug(ref)
+    blocked = _slug_gate(slug, allow_unknown_rid)
+    if blocked:
+        return blocked
     url = f"https://www.linkedin.com/in/{slug}/"
 
     try:

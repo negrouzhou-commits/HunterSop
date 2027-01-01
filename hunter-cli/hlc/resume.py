@@ -20,6 +20,7 @@ import time
 import urllib.parse
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 from . import activity, browser, config, risk
 from .browser import captcha_check, human_pause
@@ -169,6 +170,126 @@ def _extract_rid(url: str) -> Optional[str]:
     return m.group(1) if m else None
 
 
+# ---- 编号 membership 闸门（2027-01-01 下沉机器层）----
+# 第 4 起同类事故：12-23 阿**（手抄错一位）、C38 案（评分 agent 转写 a→7）、
+# 2027-01-01 B19 档案抄错（f976→f966）、同日 run_resume 拼尾 8 位编造。
+# 共同根因：24 位随机串经过 LLM/人手书写一次就有抄错概率，纪律喊话挡不住——
+# 机器层解法：resume 入口在烧配额/开浏览器之前校验 rid 必须存在于合法来源集。
+
+_CANDIDATES_DIR: Optional[Path] = None  # 测试重定向协议（None = 仓库 candidates/）
+_FNAME_RID_RE = re.compile(r"[0-9A-Za-z]{20,}")
+_MD_RID_RE = re.compile(r"res_id_encode[\"':=\s]+([0-9A-Za-z]{20,})")
+
+
+def _candidates_root() -> Path:
+    return Path(_CANDIDATES_DIR) if _CANDIDATES_DIR else (config.BASE_DIR.parent / "candidates")
+
+
+def _known_rids() -> set:
+    """合法 res_id 全集 = 搜索底稿 JSON ∪ _raw 文件名（插件/人工通道）∪ 结构化档案 md。
+
+    三个来源都是机器写入的（hlc search 落盘 / 插件服务落盘 / profile_runner 落盘），
+    手抄或编造的编号不会出现在里面——这正是闸门的判定基础。
+    """
+    root = _candidates_root()
+    rids: set = set()
+    lists_dir = root / "_lists"
+    if lists_dir.is_dir():
+        for fp in lists_dir.glob("*.json"):
+            try:
+                d = json.loads(fp.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            cards = d.get("cards") if isinstance(d, dict) else d
+            for c in cards or []:
+                if isinstance(c, dict):
+                    for k in ("resume_id", "encodeResId"):
+                        v = str(c.get(k) or "")
+                        if len(v) >= 20:
+                            rids.add(v)
+    raw_dir = root / "_raw"
+    if raw_dir.is_dir():
+        for fp in raw_dir.glob("*"):
+            for tok in _FNAME_RID_RE.findall(fp.stem):
+                rids.add(tok)
+    if root.is_dir():
+        for fp in root.glob("*.md"):
+            try:
+                t = fp.read_text(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001
+                continue
+            for m in _MD_RID_RE.finditer(t):
+                rids.add(m.group(1))
+    return rids
+
+
+def resolve_rid_by_keywords(keywords: str) -> tuple[Optional[str], list[dict]]:
+    """按语义键（姓名/公司等关键词，空格分隔全须命中）在全部底稿解析 rid。
+
+    根治层主入口：命令行不出现任何随机串字符——LLM 写「毛 九洲君合」可靠，
+    写 24 位随机串必错（4 起事故的共同根因）。
+    """
+    kws = [k for k in str(keywords or "").split() if k]
+    if not kws:
+        return None, []
+    root = _candidates_root() / "_lists"
+    matches: list[dict] = []
+    if root.is_dir():
+        for fp in sorted(root.glob("*.json")):
+            try:
+                d = json.loads(fp.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            for c in (d.get("cards") if isinstance(d, dict) else d) or []:
+                if not isinstance(c, dict):
+                    continue
+                rid = str(c.get("resume_id") or "")
+                txt = str(c.get("text") or "")
+                if rid and all(k in txt for k in kws):
+                    lines = txt.split("\n")
+                    name = lines[2][:12] if len(lines) > 2 else "?"
+                    # 同一人在多份底稿重复出现（同 rid 多张卡）→ 去重后再判唯一
+                    if rid not in {m["rid"] for m in matches}:
+                        matches.append({"rid": rid, "name": name, "file": fp.name})
+    if len(matches) == 1:
+        return matches[0]["rid"], []
+    return None, matches
+
+
+def _rid_gate(rid: str, allow_unknown: bool) -> Optional[dict]:
+    """返回 None = 放行；返回 dict = 拒绝回执（含自纠错提示：打印底稿中的相近编号）。"""
+    if not rid:
+        return None
+    if allow_unknown:
+        # 逃生门必记账（专家审查 2027-01-01：无审计的 bypass 终会成为事故路径）
+        config.update_state_json(
+            "allow_unknown_use.json",
+            lambda c: {**c, "uses": (c.get("uses") or []) + [{
+                "ts": datetime.now().isoformat(timespec="seconds"), "rid": rid}]},
+            default={"uses": []})
+        print(f"⚠️ --allow-unknown-rid 逃生门已用：{rid}（已记入 state/allow_unknown_use.json）",
+              file=sys.stderr)
+        return None
+    known = _known_rids()
+    if rid in known:
+        return None
+    pre = rid[:12]
+    near = sorted(r for r in known if r.startswith(pre))[:3]
+    hint = f"底稿中相近编号：{'、'.join(near)}——大概率就是它。" if near else ""
+    return {
+        "ok": False,
+        "error": (
+            f"rid「{rid}」不在任何底稿/档案中（手抄或编造嫌疑；同类事故已 4 起，烧配额前拦下）。"
+            f"{hint}"
+            f"修复（机器直拷，禁止手写）：python3 -c \"import json,glob;"
+            f"print(*[c['resume_id'] for f in glob.glob('candidates/_lists/*.json') "
+            f"for c in (json.load(open(f)).get('cards') or []) "
+            f"if str(c.get('resume_id','')).startswith('{pre}')],sep='\\n')\" "
+            f"确属新编号（插件/人工通道，尚未落任何底稿）：加 --allow-unknown-rid 跳过本闸门。"
+        ),
+    }
+
+
 def _resume_via_api(ctx, rid: str) -> Optional[str]:
     """调 resume-view 接口拿 JSON（不开页面）。
 
@@ -260,18 +381,42 @@ def _api_json_to_text(data: dict) -> str:
     return "\n".join(lines) if lines else json.dumps(data, ensure_ascii=False)[:60000]
 
 
-def run_resume(url: str, force: bool = False, use_api: bool = False) -> dict:
+def run_resume(url: str = None, force: bool = False, use_api: bool = False,
+               allow_unknown_rid: bool = False, match: str = None, find_kw: str = None) -> dict:
     cfg = config.load_config()
-    if not url or not url.startswith("http"):
-        return {"ok": False, "error": f"无效的简历 URL：{url!r}（应来自 search 结果里的 detail_url）"}
+
+    # --match 模式（根治层）：rid 由 hlc 从底稿解析，命令行只出现短前缀——
+    # 24 位随机串不经过 LLM/人手复述（复述通道 = 4 起事故的共同根因）
+    # ---- 统一寻址（2027-01-01 终版）：Agent 只允许语义地址，随机串只在机器之间流转 ----
+    # 分类：http 开头 → URL；20+ 位字母数字 → 裸 rid（人类后门，走闸门）；其余 → 语义键（主入口）
+    target = " ".join(x for x in [url, find_kw, match] if x).strip() if (find_kw or match) else url
+    if target and not str(target).startswith("http") and not re.fullmatch(r"[0-9A-Za-z]{20,}", str(target)):
+        rid_resolved, cands = resolve_rid_by_keywords(str(target))
+        if not rid_resolved and not cands:
+            return {"ok": False, "error": f"语义键 {target!r} 在全部底稿卡片中无命中——换「姓名 公司」组合（空格分隔全须命中）"}
+        if not rid_resolved:
+            listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in cands[:5])
+            return {"ok": False, "error": f"语义键 {target!r} 命中 {len(cands)} 人，不唯一：{listing}——加公司名收窄"}
+        url = f"https://h.liepin.com/resume/showresumedetail/?res_id_encode={rid_resolved}"
+        print(f"[语义寻址] {target!r} → {rid_resolved}（底稿唯一命中）", file=sys.stderr)
+
+    if not url or not str(url).startswith("http"):
+        if url and re.fullmatch(r"[0-9A-Za-z]{20,}", str(url)):
+            url = f"https://h.liepin.com/resume/showresumedetail/?res_id_encode={url}"
+        else:
+            return {"ok": False, "error": f"无效的简历地址：{url!r}（Agent 用语义键如 `hlc resume 毛 九洲君合`；人类后门 --raw-url）"}
+
+    # 编号闸门（2027-01-01）：手抄/编造的 rid 在节奏等待、配额计数、开浏览器之前拒掉
+    rid = _extract_rid(url)
+    blocked = _rid_gate(rid, allow_unknown_rid)
+    if blocked:
+        return blocked
 
     # 节奏检查（在打开浏览器之前，省资源）
     try:
         _pace_before_resume(cfg, force)
     except risk.RiskBlocked as e:
         return {"ok": False, "error": str(e)}
-
-    rid = _extract_rid(url)
 
     # API 模式：不开页面，直接调接口（零渲染、零滚动、零"看简历"行为）
     if use_api and rid:

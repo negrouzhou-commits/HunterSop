@@ -150,8 +150,26 @@ def _modal_visible(page) -> bool:
         return False
 
 
-def run_greet(resume_id: str, message: Optional[str], wait_s: int = 300, force: bool = False) -> dict:
+def run_greet(resume_id: str, message: Optional[str], wait_s: int = 300, force: bool = False,
+              allow_unknown_rid: bool = False) -> dict:
     cfg = config.load_config()
+
+    # 统一寻址（2027-01-01 终版）：语义键（姓名 公司）→ 底稿唯一命中解析；
+    # 裸 20+ 位编号 = 人类后门，走闸门（手抄/编造在烧配额前拒掉）。
+    import re as _re
+    from .resume import _rid_gate, resolve_rid_by_keywords
+    target = str(resume_id or "").strip()
+    if target and not _re.fullmatch(r"[0-9A-Za-z]{20,}", target):
+        rid_resolved, cands = resolve_rid_by_keywords(target)
+        if not rid_resolved:
+            listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in (cands or [])[:5])
+            return {"ok": False, "error": f"greet 语义键 {target!r} "
+                    f"{'无命中' if not cands else f'命中 {len(cands)} 人不唯一：' + listing}——换「姓名 公司」组合"}
+        resume_id = rid_resolved
+        print(f"[语义寻址] {target!r} → {rid_resolved}", file=sys.stderr)
+    blocked = _rid_gate(str(resume_id or ""), allow_unknown_rid)
+    if blocked:
+        return blocked
 
     # 节奏检查（在打开浏览器之前）
     try:
