@@ -157,6 +157,93 @@ INPUT_FILTER_BOXES = {
 }
 
 
+PROVINCES = ("北京", "上海", "天津", "重庆", "河北", "山西", "辽宁", "吉林", "黑龙江",
+             "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北", "湖南",
+             "广东", "广西", "海南", "四川", "贵州", "云南", "陕西", "甘肃", "青海",
+             "西藏", "宁夏", "新疆", "内蒙古", "港澳台")
+
+
+def city_is_province(name: str) -> bool:
+    """城市值是否走省份路径（'四川'/'全四川' 都认）。"""
+    n = str(name or "").strip()
+    if n.startswith("全"):
+        n = n[1:]
+    return n in PROVINCES
+
+
+def _city_via_modal(page, cfg, city: str) -> bool:
+    """城市弹窗路径（2027-01-01）：点「其他」→ 省份页签 →「全<省>」，或搜索框直选城市。
+
+    实证 DOM：行内 span.btn-choose=其他 → .antd-fd-city-modal（左省页签 + 右
+    「全四川」+城市列表 + 头部搜索框 + footer 确定）。
+    """
+    modal = page.locator(".antd-fd-city-modal")
+    try:
+        if not modal.first.is_visible(timeout=800):
+            page.locator(".sfilter-city .btn-choose").first.click(timeout=3000)
+            page.wait_for_timeout(900)
+    except Exception:  # noqa: BLE001
+        page.locator(".sfilter-city .btn-choose").first.click(timeout=3000)
+        page.wait_for_timeout(900)
+    m = page.locator(".antd-fd-city-modal").first
+    if city_is_province(city):
+        prov = city.strip().lstrip("全")
+        m.get_by_text(prov, exact=True).first.click(timeout=3000)
+        page.wait_for_timeout(700)
+        m.get_by_text(f"全{prov}", exact=True).first.click(timeout=3000)
+    else:
+        inp = m.locator(".ant-input-affix-wrapper input").first
+        inp.click(timeout=2000)
+        inp.fill("")
+        inp.type(city, delay=90)
+        page.wait_for_timeout(900)
+        m.get_by_text(city, exact=True).first.click(timeout=3000)
+    human_pause(cfg, 0.5)
+    m.locator("button", has_text=re.compile("确[认定]")).first.click(timeout=2500)
+    page.wait_for_timeout(900)
+    return True
+
+
+def _apply_city_filter(page, cfg, value) -> list:
+    """目前城市专用应用：①行内快捷 tag ②filter-box 回退 ③城市弹窗（省份/搜索）。
+
+    返回点击成功的值列表（空=全部失败，调用方大声报错——不再静默跳过，
+    2027-01-01 地级市/西安静默失联产出 5 份误导回执的教训）。
+    """
+    clicked = []
+    for v in _split_multi(value):
+        row_title = page.locator(".search-item-title").filter(has_text=_label_regex("目前城市")).first
+        try:
+            row = row_title.locator(
+                "xpath=ancestor::*[self::div or self::li][contains(@class, 'item') "
+                "or contains(@class, 'filter')][1]")
+        except Exception:  # noqa: BLE001
+            row = None
+        done = False
+        # ① 快捷 tag（成都/北京等常显 8 城）
+        if row is not None:
+            for cand in (row.get_by_text(v, exact=True),
+                         page.locator(".filter-box").get_by_text(v, exact=True)):
+                try:
+                    if cand.first.is_visible(timeout=1200):
+                        cand.first.click(timeout=2500)
+                        human_pause(cfg, 0.6)
+                        done = True
+                        break
+                except Exception:  # noqa: BLE001, S112
+                    continue
+        # ③ 城市弹窗
+        if not done:
+            try:
+                _city_via_modal(page, cfg, v)
+                done = True
+            except Exception as e:  # noqa: BLE001
+                print(f"城市 {v} 弹窗选择失败：{type(e).__name__}: {e}", file=sys.stderr)
+        if done:
+            clicked.append(v)
+    return clicked
+
+
 def _label_regex(label: str):
     """标签匹配模式：字符间容忍空白/EM SPACE/NBSP（猎聘两字标签撑开对齐）。"""
     parts = [re.escape(ch) for ch in str(label)]
@@ -223,6 +310,14 @@ def apply_filters(page, cfg: dict, filters: dict) -> list:
     for label, value in filters.items():
         values = _split_multi(value)
         if not values:
+            continue
+        if str(label) == "目前城市":
+            # 城市专用路径（2027-01-01）：快捷 tag → 行内回退 → 弹窗（省份「全X」/搜索）
+            got = _apply_city_filter(page, cfg, value)
+            if got:
+                applied.append(f"{label}={'+'.join(got)}")
+            else:
+                print(f"⚠️ 城市筛选器未能选中任何值：{value}（大声失败，不静默跳过）", file=sys.stderr)
             continue
         try:
             # 2026-12-30 修复：两字标签被 U+2003/U+00A0 撑开（「年　　龄」），
@@ -882,6 +977,12 @@ def run_search(keyword: Optional[str] = None, city: Optional[str] = None, years:
         if filters:
             applied = apply_filters(page, cfg, filters)
             time.sleep(float(scfg.get("wait_results_s", 8)))  # 等筛选后的新结果
+            # 城市守门（2027-01-01）：请求了城市但筛选器没挂上 → 中止，不产出误导回执
+            if city and not any(str(a).startswith("目前城市=") for a in applied):
+                return {"ok": False,
+                        "error": f"城市筛选器未能选中 {city!r}——已中止（防止产出无城市筛选的"
+                                 f"全国池回执）。支持：快捷 8 城 / 省份名（如 四川 → 全四川）/ "
+                                 f"弹窗搜索可查城市名"}
 
         # 通道 B：DOM 卡片逐页收集（pages=翻页数；底部 AntD 分页，选择器可配）
         cap_url = captcha_check(page)  # 输入词/筛选后也可能被弹验证码/账号异常

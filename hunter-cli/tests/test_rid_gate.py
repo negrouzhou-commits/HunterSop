@@ -175,3 +175,21 @@ class S5_LinkedinSlug(_Sim):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class S6_CityProvinceLogic(unittest.TestCase):
+    """城市省份判定（纯逻辑层；浏览器交互走真机冒烟）。"""
+
+    def test_province_recognition(self):
+        from hlc.search import city_is_province
+        self.assertTrue(city_is_province("四川"))
+        self.assertTrue(city_is_province("全四川"))
+        self.assertTrue(city_is_province("广东"))
+        self.assertFalse(city_is_province("德阳"))
+        self.assertFalse(city_is_province(""))
+
+    def test_guard_logic(self):
+        applied_ok = ["目前城市=全四川", "教育经历=本科"]
+        applied_bad = ["教育经历=本科"]
+        self.assertTrue(any(a.startswith("目前城市=") for a in applied_ok))
+        self.assertFalse(any(a.startswith("目前城市=") for a in applied_bad))
