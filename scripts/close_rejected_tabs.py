@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-RID_RE = re.compile(r"res_id_encode[\"':=\s]*([0-9A-Za-z]{20,})")
+RID_RE = re.compile(r"res_id_encode[\"':=\s`]*([0-9A-Za-z]{20,})")
 REJECT_WORDS = ("淘汰",)
 KEEP_HINTS = ("初试", "录用", "暂缓", "备选", "挂起")  # 条目级判定以「建议」行为准
 
