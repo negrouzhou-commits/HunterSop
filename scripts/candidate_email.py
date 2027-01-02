@@ -48,8 +48,30 @@ def load_env() -> dict:
                 continue
             k, v = line.split("=", 1)
             env[k.strip()] = v.strip().strip('"').strip("'")
-    keys = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SENDER_NAME")
+    keys = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SENDER_NAME", "SIGNATURE")
     return {k: (os.environ.get(k) or env.get(k) or "") for k in keys}
+
+
+def save_to_sent(cfg: dict, msg) -> bool:
+    """IMAP APPEND 到「已发送」（2027-01-02：SMTP 直发在 QQ 邮箱网页端看不到记录，用户核实无门）。
+
+    smtp.qq.com → imap.qq.com 同授权码；QQ 已发送文件夹名 "Sent Messages"。
+    失败不影响发送结果（只影响网页端可见性），失败信息进台账。
+    """
+    import imaplib
+    import time as _time
+    host = cfg.get("IMAP_HOST") or str(cfg.get("SMTP_HOST") or "").replace("smtp.", "imap.")
+    user, pwd = cfg.get("SMTP_USER"), cfg.get("SMTP_PASS")
+    folder = cfg.get("IMAP_SENT_FOLDER") or "Sent Messages"
+    if not (host and user and pwd):
+        return False
+    try:
+        with imaplib.IMAP4_SSL(host, 993) as m:
+            m.login(user, pwd)
+            m.append(folder, "\\Seen", imaplib.Time2Internaldate(_time.time()), msg.as_bytes())
+        return True
+    except Exception:
+        return False
 
 
 def send_mail(cfg: dict, to: str, subject: str, body: str) -> dict:
@@ -74,7 +96,8 @@ def send_mail(cfg: dict, to: str, subject: str, body: str) -> dict:
             s.starttls()
         s.login(user, pwd)
         s.sendmail(user, [to], msg.as_string())
-    return {"ok": True, "from": user, "to": to}
+    saved = save_to_sent(cfg, msg)
+    return {"ok": True, "from": user, "to": to, "saved_to_sent": saved}
 
 
 def append_ledger(ledger: Path, record: dict) -> None:
@@ -92,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--body", help="正文直接传字符串（与 --body-file 二选一）")
     ap.add_argument("--case", default="", help="案件档案路径（仅入台账留痕）")
     ap.add_argument("--dry-run", action="store_true", help="只预览不发送（也记台账）")
+    ap.add_argument("--no-signature", action="store_true",
+                    help="不追加 SIGNATURE 署名（正文自带署名时用）")
     ap.add_argument("--ledger", default=str(REPO / "candidates" / "_lists" / "email触达台账.jsonl"))
     args = ap.parse_args(argv)
 
@@ -117,6 +142,12 @@ def main(argv: list[str] | None = None) -> int:
         print("✗ 正文过短（<20 字），疑似传错文件", file=sys.stderr)
         return 2
 
+    # 标准署名（2027-01-02 用户定稿：凯文人才 · 猎头顾问 周生，微信号）——
+    # server/.env 的 SIGNATURE；正文已含署名则不重复追加
+    sig = load_env().get("SIGNATURE") or ""
+    if sig and not args.no_signature and sig.split("，")[0] not in body:
+        body = f"{body}\n\n{sig}"
+
     from datetime import datetime
     record = {"ts": datetime.now().isoformat(timespec="seconds"), "to": args.to,
               "subject": args.subject, "case": args.case, "body_chars": len(body),
@@ -131,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # noqa: BLE001
         r = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     record["result"] = "sent" if r.get("ok") else f"FAILED {r.get('error', '')[:200]}"
+    if r.get("ok"):
+        record["saved_to_sent"] = r.get("saved_to_sent", False)
     append_ledger(Path(args.ledger), record)
     if r.get("ok"):
         print(f"✓ 已发送 → {args.to}｜{args.subject}")

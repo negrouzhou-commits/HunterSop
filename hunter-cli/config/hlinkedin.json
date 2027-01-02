@@ -32,10 +32,9 @@
   },
   "greet": {
     "message_button_selectors": [
-      "a.msg-overlay-conversation-bubble",
-      "button[aria-label*='Message']",
-      "button:has-text('Message')",
-      "a:has-text('Message')"
+      "button[aria-label^='Message']",
+      "button:text-is('Message')",
+      "a:text-is('Message')"
     ],
     "message_input_selectors": [
       ".msg-form__contenteditable",

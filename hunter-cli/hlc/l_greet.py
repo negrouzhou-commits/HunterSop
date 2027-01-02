@@ -105,12 +105,17 @@ def _pace_before_greet(cfg: dict, force: bool) -> None:
 
 
 def _message_button_selectors(gcfg: dict) -> list[str]:
-    """Message 按钮选择器集（真实页面盘点后补进 config greet 段）。"""
+    """Message 按钮选择器集（真实页面盘点后补进 config greet 段）。
+
+    2027-01-02 两处排雷：
+    - 删 a.msg-overlay-conversation-bubble：它匹配的是消息坞（可能把话术打进旧会话草稿）；
+    - 子串匹配改精确/前缀：aria-label*='Message' 会命中顶栏「Messaging」导航钮，
+      button:has-text('Connect'/'Message') 会命中推荐栏「Invite XX to connect」。
+    """
     return gcfg.get("message_button_selectors") or [
-        "a.msg-overlay-conversation-bubble",
-        "button[aria-label*='Message']",
-        "button:has-text('Message')",
-        "a:has-text('Message')",
+        "button[aria-label^='Message']",
+        "button:text-is('Message')",
+        "a:text-is('Message')",
     ]
 
 
@@ -126,6 +131,19 @@ def _modal_visible(page) -> bool:
         except Exception:  # noqa: BLE001, S112
             continue
     return False
+
+
+def _visible_button_inventory(page) -> list:
+    """可见按钮清单（label|type|class 前 40 字）——发送失败时随回执带出，选择器自诊断。"""
+    try:
+        return page.evaluate(
+            "() => [...document.querySelectorAll('button')]"
+            ".filter(b => b.offsetParent !== null)"
+            ".map(b => (((b.getAttribute('aria-label') || b.innerText || '').trim()) + '|' + b.type"
+            " + '|' + (typeof b.className === 'string' ? b.className.slice(0, 40) : '')).slice(0, 90))"
+            ".slice(-25)")
+    except Exception:  # noqa: BLE001, S110
+        return []
 
 
 def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
@@ -146,11 +164,13 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
             time.sleep(random.uniform(0.8, 1.5))
         except Exception:  # noqa: BLE001, S110
             pass
-        # 2) 找 Connect 按钮
+        # 2) 找 Connect 按钮——**只认精确/前缀匹配**（2027-01-02 险情：推荐栏「Invite XX to
+        #    connect」按钮含 connect 子串，has-text 子串匹配会给随机推荐人发邀请！）
         btn = None
-        for sel in ("button[aria-label*='Connect'][aria-label*='唐']",
-                    "button:has-text('Connect')", "button:has-text('建立联系')",
-                    "button:has-text('加为好友')", "button[aria-label*='Connect']"):
+        for sel in ("button[aria-label^='Connect']",          # "Connect"/"Connect 唐生" ✓，"Invite X to connect" ✗
+                    "button:text-is('Connect')",               # 纯文本精确
+                    "button:text-is('建立联系')",
+                    "button:text-is('加为好友')"):
             try:
                 loc = page.locator(sel).first
                 if loc.count() and loc.is_visible(timeout=1200):
@@ -159,7 +179,9 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
             except Exception:  # noqa: BLE001, S110
                 continue
         if btn is None:
-            out["note"] = "页面无 Connect 按钮（已是连接/被限制邀请）"
+            # 只有 Follow 没有 Connect = 该 profile 不接受邀请/仅关注模式 → 走邮件通道
+            out["note"] = ("页面无 Connect 按钮（只有 Follow=不接受邀请或仅关注模式）——"
+                           "该人走邮件通道，LinkedIn 站内放弃")
             return out
         btn.scroll_into_view_if_needed(timeout=1500)
         btn.click(timeout=3000)
@@ -204,12 +226,18 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
                 if sb.count() and sb.is_visible(timeout=1200) and sb.is_enabled(timeout=1200):
                     sb.click(timeout=3000)
                     time.sleep(random.uniform(1.5, 2.5))
+                    # 发后 LinkedIn 常弹「Add phone number?」追问——Escape 关掉
+                    try:
+                        page.keyboard.press("Escape")
+                    except Exception:  # noqa: BLE001, S110
+                        pass
                     out["sent"] = True
                     out["note"] = "Connect 邀请+备注已发出"
                     return out
             except Exception:  # noqa: BLE001, S110
                 continue
-        out["note"] = "邀请备注已填但发送按钮未找到——人工在浏览器点 Send invitation"
+        out["note"] = "邀请备注已填但发送按钮未找到"
+        out["buttons"] = _visible_button_inventory(page)
         return out
     except Exception as e:  # noqa: BLE001
         out["note"] = f"{type(e).__name__}: {str(e)[:100]}"
@@ -249,7 +277,7 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
     except risk.RiskBlocked as e:
         return {"ok": False, "error": str(e)}
 
-    with browser.open_browser("greet") as (page, _ctx):
+    with browser.open_browser("greet", keep_open=send) as (page, _ctx):
         page.goto(url, wait_until="domcontentloaded", timeout=60000)
         human_pause(cfg, 2.5)
         try:
@@ -278,6 +306,20 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
             page.wait_for_load_state("networkidle", timeout=8000)
         except Exception:  # noqa: BLE001, S110
             pass
+
+        # --send 主路径（2027-01-02 用户授权代发；官方流程 a563153）：
+        # 非连接的免费触达 = Connect → Add a note（≤300 字）→ Send invitation。
+        # InMail 是付费功能，Message 弹层对非连接没有输入框——Connect 优先，已是连接才走 Message。
+        if send:
+            fb = _connect_note_fallback(page, cfg, message or "")
+            if fb.get("sent"):
+                config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
+                return {"ok": True, "platform": "linkedin", "slug": slug,
+                        "filled": True, "sent": True, "channel": "connect_note",
+                        "throttle_events": [],
+                        "message": "已走 Connect 邀请+备注代发 ✓（免费账号对非连接的唯一免费触达）"}
+            # Connect 没走通：可能已是连接（页面上无 Connect 钮）→ 落回 Message 弹层流程
+            print(f"[Connect 通道未走通] {fb.get('note', '')[:100]} → 尝试 Message 弹层", file=sys.stderr)
 
         # 找 Message 按钮并点击
         clicked = False
@@ -347,24 +389,15 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
         config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
         _note_greet(cfg)  # 成功打开对话框才记账（发送与否不影响计数）
 
-        # --send 代发（2027-01-02 用户授权）：填入校验不过=拒绝发送，绝不空发
+        # --send 代发（Connect 主路径已在前面尝试；此处=已是连接的 Message 弹层路径）
         if send:
             if message and not filled:
-                # 降级通道（2027-01-02 法本案）：免费账号对非连接的站内信需 InMail（付费），
-                # Message 弹层无输入框 → 自动转 Connect 邀请+备注（免费，≤300 字）。
-                fb = _connect_note_fallback(page, cfg, message)
-                if fb.get("sent"):
-                    config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
-                    return {"ok": True, "platform": "linkedin", "slug": slug,
-                            "filled": True, "sent": True, "channel": "connect_note",
-                            "throttle_events": [],
-                            "message": "已走 Connect 邀请+备注代发 ✓（免费账号站内信需 InMail，"
-                                       "Connect 备注是对非连接的唯一免费触达）"}
+                inv = _visible_button_inventory(page)
                 return {"ok": False, "platform": "linkedin", "slug": slug, "filled": False,
                         "sent": False, "channel": "message",
-                        "detail": fb.get("note", ""),
-                        "message": "拒绝代发：Message 输入框未找到（免费账号对非连接需 InMail），"
-                                   "Connect 备注降级也未走通——" + str(fb.get("note", ""))[:120]}
+                        "message": "拒绝代发：招呼语未能填入输入框（弹层未渲染/付费墙）。"
+                                   "页面已保留在浏览器（keep_open），人工可补发。",
+                        "buttons": inv}
             sent = False
             send_note = ""
             try:
@@ -386,6 +419,10 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
                     send_note = "（对话框已收起）"
                 elif sent:
                     send_note = "（对话框仍在——发送后驻留属正常，人工可复核）"
+                    try:
+                        page.close()
+                    except Exception:  # noqa: BLE001, S110
+                        pass
             except Exception as e:  # noqa: BLE001
                 return {"ok": False, "platform": "linkedin", "slug": slug, "filled": filled,
                         "sent": False, "message": f"代发点击异常：{type(e).__name__}: {e}"}
@@ -393,7 +430,8 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
                 "ok": True, "platform": "linkedin", "slug": slug,
                 "filled": filled, "sent": sent, "throttle_events": [],
                 "message": ("已代发 ✓ " + send_note) if sent else
-                           "发送按钮未找到/不可点——人工在浏览器窗口点发送",
+                           "发送按钮未找到/不可点——页面已保留（keep_open），人工点发送",
+                **({} if sent else {"buttons": _visible_button_inventory(page)}),
             }
 
         print(f"对话框已打开{('，招呼语已填入' if filled else '，⚠️ 招呼语未填入（选择器失配）')}。"
