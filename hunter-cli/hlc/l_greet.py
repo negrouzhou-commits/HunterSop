@@ -174,6 +174,58 @@ _MESSAGE_MARK_JS = """() => {
 }"""
 
 
+def _extract_profile_urn(page) -> "str | None":
+    """从已加载的 profile 页抽候选人 URN（ACoAA…）——API 邀请的必填件。
+
+    两个来源：① details 链接的 vieweeProfileId 参数；② 页面内嵌的 fsd_profile URN。
+    """
+    try:
+        return page.evaluate("""() => {
+            const m2 = document.documentElement.innerHTML.match(/vieweeProfileId=(ACoAA[A-Za-z0-9_-]+)/);
+            if (m2) return m2[1];
+            const m1 = document.documentElement.innerHTML.match(/"urn:li:fsd_profile:(ACoAA[A-Za-z0-9_-]+)"/);
+            return m1 ? m1[1] : null;
+        }""")
+    except Exception:  # noqa: BLE001, S110
+        return None
+
+
+def _api_send_invitation(page, profile_urn: str, message: str) -> dict:
+    """Voyager API 直发连接邀请+备注（2027-01-02 法本产研副总裁案打通）。
+
+    端点/结构抄自现役开源 linkedincli（connections.ts）：verifyQuotaAndCreateV2。
+    **为什么走 API**：LinkedIn 对自动化会话只渲染 Follow-only 阉割页（按钮不存在），
+    但 invitations API 不受渲染降级影响——配额检查在服务端（verifyQuota…），放行即 200。
+    429 CUSTOM_INVITE_LIMIT_REACHED = 免费账号**个性化备注邀请**月配额（~3 个/月）耗尽，
+    与普通邀请配额独立。返回 {sent, status, body}。
+    """
+    try:
+        out = page.evaluate("""async ([urn, msg]) => {
+            const m = document.cookie.match(/JSESSIONID="?([^";]+)"?/);
+            const csrf = m ? m[1] : '';
+            const body = {invitee: {inviteeUnion: {memberProfile: 'urn:li:fsd_profile:' + urn}}};
+            if (msg) body.customMessage = msg;
+            const resp = await fetch('/voyager/api/voyagerRelationshipsDashMemberRelationships'
+                + '?action=verifyQuotaAndCreateV2'
+                + '&decorationId=com.linkedin.voyager.dash.deco.relationships.InvitationCreationResultWithInvitee-2', {
+                method: 'POST',
+                headers: {'content-type': 'application/json',
+                          'accept': 'application/vnd.linkedin.normalized+json+2.1',
+                          'csrf-token': csrf, 'x-restli-protocol-version': '2.0.0',
+                          'x-li-lang': 'en_US'},
+                credentials: 'include',
+                body: JSON.stringify(body)
+            });
+            let t = '';
+            try { t = (await resp.text()).slice(0, 300); } catch (e) {}
+            return {s: resp.status, t};
+        }""", [profile_urn, message or ""])
+        sent = 200 <= int(out.get("s", 0)) < 300
+        return {"sent": sent, "status": out.get("s"), "body": out.get("t", "")}
+    except Exception as e:  # noqa: BLE001
+        return {"sent": False, "status": 0, "body": f"{type(e).__name__}: {e}"}
+
+
 def _visible_button_inventory(page) -> list:
     """可见按钮清单（label|type|class 前 40 字）——发送失败时随回执带出，选择器自诊断。"""
     try:
@@ -283,11 +335,14 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
 
 
 def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool = False,
-              allow_unknown_rid: bool = False, send: bool = False) -> dict:
+              allow_unknown_rid: bool = False, send: bool = False, api_send: bool = False) -> dict:
     """LinkedIn 打招呼：slug/URL → 个人页 → Message 按钮 → 填话术 → 发送（人工或 --send 代发）。
 
     与猎聘 greet.run_greet 同契约：ok/filled/sent/message。
-    --send（2027-01-02 用户授权）：填入校验通过后自动点发送；填不进=报错拒绝，绝不空发。
+    --send（2027-01-02 用户授权）：UI 按钮路径——填入校验通过后自动点发送；填不进=报错拒绝。
+    --api-send（2027-01-02 用户风控裁定）：Voyager API 直发，**默认禁用、仅用户明确指令**——
+    UI 无按钮（渲染降级）时的唯一自动化通道，但绕过 UI 自然节奏，风控暴露面更大（法本案
+    3 发实测通、月度备注配额 ~3 个当日用尽）。
     """
     cfg = config.load_config()
     gcfg = cfg.get("greet", {})
@@ -344,6 +399,25 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
             page.wait_for_load_state("networkidle", timeout=8000)
         except Exception:  # noqa: BLE001, S110
             pass
+
+        # --api-send 显式旗标（2027-01-02 用户风控裁定：默认禁用，仅明确指令）：
+        # 页面已加载（本函数开头 goto 过），直接取 URN → API 发。
+        if api_send:
+            urn = _extract_profile_urn(page)
+            if not urn:
+                return {"ok": False, "platform": "linkedin", "slug": slug, "sent": False,
+                        "message": "URN 未取到（页面未渲染 profile 数据）——API 发送前置失败"}
+            r = _api_send_invitation(page, urn, message or "")
+            config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
+            quota = "CUSTOM_INVITE_LIMIT_REACHED" in str(r.get("body", ""))
+            return {"ok": r.get("sent", False), "platform": "linkedin", "slug": slug,
+                    "filled": bool(message), "sent": r.get("sent", False),
+                    "channel": "voyager_api", "api_status": r.get("status"),
+                    "throttle_events": [],
+                    "message": ("API 邀请已发出 ✓" if r.get("sent") else
+                                ("个性化备注邀请月配额耗尽（~3/月）——无备注裸邀请不烧此配额，"
+                                 "或等月度重置/走邮件" if quota else f"API 拒绝：{r.get('status')} "
+                                 f"{str(r.get('body'))[:120]}"))}
 
         # --send 主路径（2027-01-02 用户授权代发；官方流程 a563153）：
         # 非连接的免费触达 = Connect → Add a note（≤300 字）→ Send invitation。

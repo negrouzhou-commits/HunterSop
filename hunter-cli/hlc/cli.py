@@ -155,7 +155,10 @@ def main(argv=None) -> int:
     p_lgreet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
     p_lgreet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
     p_lgreet.add_argument("--send", action="store_true", default=False,
-                          help="填入并自动点发送（2027-01-02 用户授权 agent 代发；填入校验不过=拒绝发送不空发）")
+                          help="UI 按钮路径代发（填入校验不过=拒绝发送不空发）")
+    p_lgreet.add_argument("--api-send", action="store_true", default=False,
+                          help="Voyager API 直发邀请+备注——**默认禁用**，仅用户明确指令"
+                               "（2027-01-02 风控裁定：绕过 UI 节奏，暴露面更大；备注配额 ~3/月）")
     p_lgreet.add_argument("--force", action="store_true", default=False,
                           help="越过打招呼节奏限制强行继续，风险自负")
     p_lgreet.add_argument("--allow-unknown-rid", action="store_true", default=False,
@@ -276,7 +279,8 @@ def main(argv=None) -> int:
             from . import l_greet as l_greet_mod
             _emit(l_greet_mod.run_greet(args.ref, args.message, args.wait, force=args.force,
                                    allow_unknown_rid=getattr(args, 'allow_unknown_rid', False),
-                                   send=getattr(args, "send", False)), args.json)
+                                   send=getattr(args, "send", False),
+                                   api_send=getattr(args, "api_send", False)), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)
