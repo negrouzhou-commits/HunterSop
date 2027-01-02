@@ -239,6 +239,153 @@ def _visible_button_inventory(page) -> list:
         return []
 
 
+_MORE_MENU_CONNECT_JS = """() => {
+    // 顶卡 More 菜单里找「Connect/建立联系」菜单项（3 度外顶卡常 Follow-only，Connect 藏在 More 里）
+    for (const el of document.querySelectorAll('[role="menuitem"], .artdeco-dropdown__item, li button')) {
+        const t = ((el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '')).trim();
+        if (/^(connect|建立联系|加为好友|connect\\b)/i.test(t) && !/^invite/i.test(t) && t.length < 30) {
+            el.setAttribute('data-hlc-more-connect', '1');
+            return t;
+        }
+    }
+    return null;
+}"""
+
+
+def _bare_send_modal(page) -> dict:
+    """邀请弹窗里的裸发送：点 Send（不加备注）。返回 {sent, note}。"""
+    for sel in ("button[aria-label='Send invitation']", "button:has-text('Send invitation')",
+                "button:has-text('发送邀请')", "button:has-text('Send now')", "button:has-text('立即发送')",
+                "button.artdeco-button--primary:has-text('Send')",
+                "button.artdeco-button--primary:has-text('发送')"):
+        try:
+            sb = page.locator(sel).first
+            if sb.count() and sb.is_visible(timeout=1500) and sb.is_enabled(timeout=1500):
+                sb.click(timeout=3000)
+                time.sleep(random.uniform(1.5, 2.5))
+                # 发后可能弹「Add phone number?」追问——Escape 关掉
+                try:
+                    page.keyboard.press("Escape")
+                except Exception:  # noqa: BLE001, S110
+                    pass
+                return {"sent": True, "note": "裸邀已点发送（无备注）"}
+        except Exception:  # noqa: BLE001, S110
+            continue
+    return {"sent": False, "note": "邀请弹窗的 Send 按钮未找到",
+            "buttons": _visible_button_inventory(page)}
+
+
+def _click_bare_connect(page) -> dict:
+    """浏览器裸邀核心：顶卡 Connect →（无则 More 菜单）→ 弹窗 Send（不 note）。
+
+    2027-01-02 用户定稿工作流：录用/初试档触达用裸邀（不烧 3/月 备注配额），
+    浏览器元素点击、不走 API。按钮文本撞车防护同 _CONNECT_MARK_JS（Invite 前缀排除）。
+    """
+    # 1) 顶卡 Connect
+    if _mark_button(page, _CONNECT_MARK_JS):
+        try:
+            btn = page.locator("button[data-hlc-connect='1']").first
+            if btn.count() and btn.is_visible(timeout=1500):
+                btn.click(timeout=3000)
+                time.sleep(random.uniform(1.8, 3.0))
+                modal = _bare_send_modal(page)
+                if modal.get("sent"):
+                    return {"ok": True, "channel": "profile_topcard", **modal}
+                return {"ok": False, "channel": "profile_topcard",
+                        "note": "Connect 已点但弹窗未走通：" + str(modal.get("note", ""))[:80]}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "channel": "profile_topcard", "note": f"点击异常 {type(e).__name__}"}
+    # 2) More 菜单兜底（3 度外顶卡 Follow-only，Connect 常藏 More 里）
+    mores = page.locator("button").filter(has_text="More")
+    n = min(mores.count(), 3)
+    for i in range(n):
+        try:
+            mores.nth(i).scroll_into_view_if_needed(timeout=1200)
+            mores.nth(i).click(timeout=2500)
+            time.sleep(random.uniform(1.0, 1.8))
+            hit = page.evaluate(_MORE_MENU_CONNECT_JS)
+            if hit:
+                mi = page.locator("[data-hlc-more-connect='1']").first
+                mi.click(timeout=2500)
+                time.sleep(random.uniform(1.8, 3.0))
+                modal = _bare_send_modal(page)
+                if modal.get("sent"):
+                    return {"ok": True, "channel": "profile_more_menu", "menu_item": hit, **modal}
+                return {"ok": False, "channel": "profile_more_menu",
+                        "note": "More→Connect 已点但弹窗未走通：" + str(modal.get("note", ""))[:80]}
+            page.keyboard.press("Escape")
+            time.sleep(random.uniform(0.6, 1.2))
+        except Exception:  # noqa: BLE001, S110
+            try:
+                page.keyboard.press("Escape")
+            except Exception:  # noqa: BLE001, S110
+                pass
+            continue
+    return {"ok": False, "channel": "none",
+            "note": "顶卡与 More 菜单均无 Connect（已是连接/已发邀请待处理/对方不接受邀请）——"
+                    "若是已邀请状态属正常（检查 network 或下轮复跑跳过）"}
+
+
+def run_connect_bare(ref: str, force: bool = False, allow_unknown_rid: bool = False) -> dict:
+    """l-connect：浏览器裸邀（不发备注，不烧 3/月 备注配额；API 冻结，纯元素点击）。
+
+    用法：hlc l-connect "姓名 公司" / <slug> / <URL>
+    """
+    cfg = config.load_config()
+    import re as _re
+    from .linkedin import resolve_slug_by_keywords, _slug_gate, parse_slug
+    if ref and not str(ref).startswith("http") and "/" not in str(ref) \
+            and not _re.fullmatch(r"[A-Za-z0-9._%-]{3,}", str(ref)):
+        original_ref = str(ref)
+        slug_resolved, cands = resolve_slug_by_keywords(str(ref))
+        if not slug_resolved:
+            listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in (cands or [])[:5])
+            return {"ok": False, "error": f"l-connect 语义键 {ref!r} "
+                    f"{'无命中' if not cands else f'命中 {len(cands)} 人不唯一：' + listing}"}
+        ref = slug_resolved
+        print(f"[语义寻址] {original_ref!r} → {slug_resolved}", file=sys.stderr)
+    slug = parse_slug(ref)
+    blocked = _slug_gate(slug, allow_unknown_rid)
+    if blocked:
+        return blocked
+    url = f"https://www.linkedin.com/in/{slug}/"
+
+    try:
+        _pace_before_greet(cfg, force)
+    except risk.RiskBlocked as e:
+        return {"ok": False, "error": str(e)}
+
+    with browser.open_browser("greet") as (page, _ctx):
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        human_pause(cfg, 2.0)
+        try:
+            page.wait_for_load_state("networkidle", timeout=8000)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        cap_url = captcha_check(page)
+        if cap_url:
+            risk.stop("l-connect", f"LinkedIn 拦截/验证码：{cap_url}", sensitive=True)
+            return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，人工核验。"}
+        if "/login" in (page.url or "") or "/authwall" in (page.url or ""):
+            return {"ok": False, "error": "未登录或被 authwall 拦截：先 `hlc --platform linkedin login`"}
+
+        result = _click_bare_connect(page)
+        config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
+        _note_greet(cfg)
+        return {
+            "ok": result.get("ok", False),
+            "platform": "linkedin",
+            "slug": slug,
+            "channel": result.get("channel"),
+            "sent": result.get("sent", False),
+            "menu_item": result.get("menu_item"),
+            "throttle_events": [],
+            "message": result.get("note") or ("浏览器裸邀已发 ✓（" + str(result.get("channel")) + "）"
+                                              if result.get("ok") else "未发出"),
+            **({"buttons": result["buttons"]} if result.get("buttons") else {}),
+        }
+
+
 def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
     """Connect 邀请+备注降级通道（2027-01-02 法本案确立）。
 

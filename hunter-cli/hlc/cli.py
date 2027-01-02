@@ -163,6 +163,13 @@ def main(argv=None) -> int:
                           help="越过打招呼节奏限制强行继续，风险自负")
     p_lgreet.add_argument("--allow-unknown-rid", action="store_true", default=False,
                           help="跳过「slug 必须在底稿中」闸门（同 l-profile）")
+    p_lconnect = sub.add_parser("l-connect", help="LinkedIn 浏览器裸邀（不发备注不烧月配额；纯元素点击，API 冻结）",
+                                parents=[common])
+    p_lconnect.add_argument("ref", help="语义地址（姓名 公司）、个人页 URL 或裸 slug")
+    p_lconnect.add_argument("--force", action="store_true", default=False,
+                            help="越过打招呼节奏限制强行继续，风险自负")
+    p_lconnect.add_argument("--allow-unknown-rid", action="store_true", default=False,
+                            help="跳过「slug 必须在底稿中」闸门（同 l-profile）")
     p_risk = sub.add_parser("risk", help="查看/清除本地风控停止记录", parents=[common])
     p_risk.add_argument("--clear", action="store_true")
     p_risk.add_argument("--confirm-agent-flag", action="store_true",
@@ -281,6 +288,10 @@ def main(argv=None) -> int:
                                    allow_unknown_rid=getattr(args, 'allow_unknown_rid', False),
                                    send=getattr(args, "send", False),
                                    api_send=getattr(args, "api_send", False)), args.json)
+        elif args.cmd == "l-connect":
+            from . import l_greet as l_greet_mod
+            _emit(l_greet_mod.run_connect_bare(args.ref, force=args.force,
+                                          allow_unknown_rid=getattr(args, "allow_unknown_rid", False)), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)
