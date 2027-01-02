@@ -663,7 +663,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                         "error": f"LinkedIn 账号受限（identity verification）：{cap_url}。任何登录都解不了，"
                                  "人工在本机浏览器处理验证后 `hlc risk --clear --confirm-agent-flag`。"}
             _note_throttle_backoff(cfg, None)
-            risk.stop("search", f"LinkedIn 拦截页：{cap_url}")
+            risk.stop("search", f"LinkedIn 拦截页：{cap_url}", sensitive=True)
             return {"ok": False, "error": f"触发 LinkedIn 拦截页（{cap_url}）。今天停，"
                                           "人工在常驻浏览器核验后 `hlc risk --clear`。"}
         if "/login" in (page.url or "") or "/authwall" in (page.url or ""):
@@ -682,7 +682,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
                 cap_url = captcha_check(page)
                 if cap_url:
                     _note_throttle_backoff(cfg, None)
-                    risk.stop("search", f"翻页后 LinkedIn 拦截页：{cap_url}")
+                    risk.stop("search", f"翻页后 LinkedIn 拦截页：{cap_url}", sensitive=True)
                     return {"ok": False, "error": f"翻页后触发拦截页（{cap_url}）。今天停。"}
                 counter = config.update_state_json(
                     "daily_search_count.json",
@@ -714,7 +714,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
         cap_url = captcha_check(page)
         if cap_url:
             _note_throttle_backoff(cfg, None)
-            risk.stop("search", f"结果页最终被拦截：{cap_url}")
+            risk.stop("search", f"结果页最终被拦截：{cap_url}", sensitive=True)
             return {"ok": False, "error": f"结果页最终被拦截（{cap_url}）；本轮不做成功返回。今天停。"}
 
         # 自动提取 URN 并回填配置（当用户用明文搜索时）
@@ -758,7 +758,7 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
               f"已记入回执 throttle_events；下一轮前建议人工浏览打断机器模式",
               file=__import__("sys").stderr)
         _note_throttle_backoff(cfg, throttle.get("retry_after"))
-        risk.stop("search", f"LinkedIn 节流（429/999 ×{throttle['count']}）；Retry-After={throttle.get('retry_after')}")
+        risk.stop("search", f"LinkedIn 节流（429/999 ×{throttle['count']}）；Retry-After={throttle.get('retry_after')}", sensitive=True)
 
     config.write_state_json("last_search.json", {"ts": time.time(), "keyword": keywords, "company": company_urn})
 

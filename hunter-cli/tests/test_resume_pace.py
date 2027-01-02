@@ -183,11 +183,11 @@ class BudgetGateTest(_PaceCase):
         resume._pace_before_resume(self.cfg, force=False)  # 不抛
 
     def test_sensitive_period_caps_below_tier(self):
-        # 敏感期（risk.json 3 天内有事件）→ min(档位, 25)
+        # 敏感期（risk.json 3 天内真风控信号 sensitive_at）→ min(档位, 25)
         activity.set_budget(40)
         config.write_state_json(risk.RISK_FILE, {
             "blocked": False,
-            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3600)) + "+0800",
+            "sensitive_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3600)) + "+0800",
         })
         cap, basis = activity.effective_cap()
         self.assertEqual(cap, 25)
@@ -198,11 +198,35 @@ class BudgetGateTest(_PaceCase):
         activity.set_budget(40)
         config.write_state_json(risk.RISK_FILE, {
             "blocked": False,
-            "stopped_at": "2026-12-01T12:00:00+0800",
+            "sensitive_at": "2026-12-01T12:00:00+0800",
         })
         cap, basis = activity.effective_cap()
         self.assertEqual(cap, 40)
         self.assertIn("常态", basis)
+
+    def test_local_browser_error_does_not_trigger_sensitive(self):
+        # 2027-01-02：本地浏览器异常只写 stopped_at（无 sensitive_at）→ 不触发敏感期
+        #（当天两起误伤：STOP 连锁 ERR_ABORTED、Page.goto 超时把 150 档误压 25）
+        activity.set_budget(150)
+        config.write_state_json(risk.RISK_FILE, {
+            "blocked": True,
+            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 600)) + "+0800",
+            "command": "resume",
+            "message": "常驻浏览器连接异常：TimeoutError: Page.goto: Timeout 60000ms exceeded.",
+        })
+        cap, basis = activity.effective_cap()
+        self.assertEqual(cap, 150)
+        self.assertIn("常态", basis)
+
+    def test_sensitive_stop_writes_sensitive_at(self):
+        # risk.stop(sensitive=True) 写 sensitive_at；默认 False 只写 stopped_at
+        risk.stop("resume", "安全拦截/风控弹窗：safe.liepin.com", sensitive=True)
+        st = config.read_state_json(risk.RISK_FILE, {})
+        self.assertTrue(st.get("sensitive_at"))
+        self.assertTrue(st.get("blocked"))
+        risk.stop("resume", "常驻浏览器连接异常：TimeoutError")
+        st2 = config.read_state_json(risk.RISK_FILE, {})
+        self.assertFalse(st2.get("sensitive_at"))
 
     def test_report_contains_manual_and_cap(self):
         activity.bump("manual", 4)

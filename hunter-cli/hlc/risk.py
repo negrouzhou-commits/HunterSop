@@ -16,16 +16,27 @@ def status() -> dict:
     return config.read_state_json(RISK_FILE, {"blocked": False})
 
 
-def stop(command: str, message: str) -> None:
-    """落一条本地停止记录。任何「页面异常跳转 / 连接断开 / 行为异常」都先刹车。"""
+def stop(command: str, message: str, sensitive: bool = False) -> None:
+    """落一条本地停止记录。任何「页面异常跳转 / 连接断开 / 行为异常」都先刹车。
+
+    2027-01-02 分级（当日两起误伤：STOP 连锁 ERR_ABORTED、Page.goto 超时都被当平台风控
+    触发 3 天敏感期 25 上限）：sensitive=True 仅用于真平台风控信号（验证码/安全拦截/
+    风控弹窗/账号受限）——此时写 sensitive_at（activity.effective_cap 据此判敏感期）；
+    本地浏览器/网络异常（TimeoutError/ERR_ABORTED/按钮不可用）保持 False，只刹车
+    不触发敏感期。
+    """
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    st = {
+        "blocked": True,
+        "stopped_at": ts,
+        "command": command,
+        "message": message,
+    }
+    if sensitive:
+        st["sensitive_at"] = ts
     config.write_state_json(
         RISK_FILE,
-        {
-            "blocked": True,
-            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "command": command,
-            "message": message,
-        },
+        st,
     )
 
 
@@ -49,12 +60,14 @@ def stop_account_restricted(command: str, message: str) -> None:
     与普通 stop 的区别：account_restricted=true → guard 的提示改走「仅人工」路径，
     任何重新登录都解不了（对应猎聘 agent_flag 的仅人工解除纪律）。
     """
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     config.write_state_json(
         RISK_FILE,
         {
             "blocked": True,
             "account_restricted": True,
-            "stopped_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "stopped_at": ts,
+            "sensitive_at": ts,  # 账号受限=真风控，触发敏感期
             "command": command,
             "message": message,
         },

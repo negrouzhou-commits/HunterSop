@@ -506,7 +506,7 @@ def run_resume(url: str = None, force: bool = False, use_api: bool = False,
             return {"ok": False, "error": "未登录：请先 `hlc login`"}
         cap_url = captcha_check(page)
         if cap_url or any(k in "".join(alerts) for k in ("账号异常", "异常", "风险", "违规")):
-            risk.stop("resume", f"安全拦截/风控弹窗：{cap_url or ''}；弹窗：{alerts}")
+            risk.stop("resume", f"安全拦截/风控弹窗：{cap_url or ''}；弹窗：{alerts}", sensitive=True)
             _note_resume_captcha(cfg)  # 进冷却，别让下一个 resume 立刻撞墙
             _prompt_resume_riskstop()
             return {"ok": False, "error": f"账号被平台标记（{cap_url or '弹窗'}；弹窗：{alerts}）。今天停，"

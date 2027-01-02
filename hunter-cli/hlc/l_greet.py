@@ -175,7 +175,7 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
                         "error": f"LinkedIn 账号受限（identity verification）：{cap_url}。任何登录都解不了，"
                                  "人工在本机浏览器处理验证后 `hlc risk --clear --confirm-agent-flag`。"}
             _note_greet_captcha(cfg)
-            risk.stop("l-greet", f"LinkedIn 拦截/验证码：{cap_url}")
+            risk.stop("l-greet", f"LinkedIn 拦截/验证码：{cap_url}", sensitive=True)
             print("\n" + "=" * 62, file=sys.stderr)
             print("⛔ 已触发 LinkedIn 拦截页：本地熔断已生效，全部自动化已停。", file=sys.stderr)
             print("⛔ 请人工在浏览器里处理验证并确认账号正常。", file=sys.stderr)

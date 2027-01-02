@@ -99,16 +99,20 @@ def set_budget(tier: int, note: str = "") -> dict:
 
 
 def effective_cap() -> tuple[int, str]:
-    """(当日有效上限, 依据)。敏感期取 SENSITIVE_CAP 与档位较小者。"""
+    """(当日有效上限, 依据)。敏感期取 SENSITIVE_CAP 与档位较小者。
+
+    2027-01-02 修正：敏感期只看 sensitive_at（真风控信号：验证码/安全拦截/账号受限），
+    不再看 stopped_at——本地浏览器/网络异常（TimeoutError/ERR_ABORTED 等）也会写
+    stopped_at，把它们算进敏感期当天两起误伤（STOP 连锁、goto 超时把 150 档误压到 25）。
+    """
     tier = budget()
-    # 敏感期：risk.json 最近一次 blocked/stopped_at 在 3 天内
     st = config.read_state_json(config.state_path("risk.json"), {}) or {}
     sensitive = False
-    stopped = st.get("stopped_at") or ""
-    if stopped:
+    sens = st.get("sensitive_at") or ""
+    if sens:
         try:
             from datetime import datetime as _dt
-            t = _dt.strptime(stopped[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
+            t = _dt.strptime(sens[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
             if time.time() - t < 3 * 86400:
                 sensitive = True
         except Exception:

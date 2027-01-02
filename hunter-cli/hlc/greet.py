@@ -186,7 +186,7 @@ def run_greet(resume_id: str, message: Optional[str], wait_s: int = 300, force: 
         from .browser import captcha_check
         cap_url = captcha_check(page)
         if cap_url:
-            risk.stop("greet", f"安全拦截/验证码：{cap_url}")
+            risk.stop("greet", f"安全拦截/验证码：{cap_url}", sensitive=True)
             _note_greet_captcha(cfg)
             print("\n" + "=" * 62, file=sys.stderr)
             print("⛔ 已触发猎聘验证码/安全拦截：本地熔断已生效，全部自动化已停。", file=sys.stderr)
