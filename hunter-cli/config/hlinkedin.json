@@ -22,7 +22,11 @@
     "geo_urns": {
       "上海": "102890883"
     },
-    "company_urns": {},
+    "company_urns": {
+      "华为": "3014",
+      "Huawei": "3014",
+      "华为技术有限公司": "3014"
+    },
     "school_urns": {},
     "industry_urns": {}
   },

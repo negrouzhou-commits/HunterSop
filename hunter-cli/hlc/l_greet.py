@@ -128,26 +128,116 @@ def _modal_visible(page) -> bool:
     return False
 
 
+def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
+    """Connect 邀请+备注降级通道（2027-01-02 法本案确立）。
+
+    免费账号对非连接发站内信需 InMail（付费）——Message 弹层无输入框不是 bug，
+    是付费墙。免费可用的触达 = 连接邀请 + 备注（LinkedIn 硬顶 300 字符）。
+    流程：关掉当前弹层 → Connect → Add a note → #custom-message 填话术 → Send invitation。
+    """
+    out = {"sent": False, "note": ""}
+    if len(message) > 300:
+        out["note"] = f"招呼语 {len(message)} 字符超 Connect 备注上限 300——先压缩话术"
+        return out
+    try:
+        # 1) 关掉 Message 弹层（Escape，别让遮罩挡 Connect）
+        try:
+            page.keyboard.press("Escape")
+            time.sleep(random.uniform(0.8, 1.5))
+        except Exception:  # noqa: BLE001, S110
+            pass
+        # 2) 找 Connect 按钮
+        btn = None
+        for sel in ("button[aria-label*='Connect'][aria-label*='唐']",
+                    "button:has-text('Connect')", "button:has-text('建立联系')",
+                    "button:has-text('加为好友')", "button[aria-label*='Connect']"):
+            try:
+                loc = page.locator(sel).first
+                if loc.count() and loc.is_visible(timeout=1200):
+                    btn = loc
+                    break
+            except Exception:  # noqa: BLE001, S110
+                continue
+        if btn is None:
+            out["note"] = "页面无 Connect 按钮（已是连接/被限制邀请）"
+            return out
+        btn.scroll_into_view_if_needed(timeout=1500)
+        btn.click(timeout=3000)
+        time.sleep(random.uniform(1.2, 2.2))
+        # 3) Add a note（备注框默认折叠，先展开）
+        for sel in ("button:has-text('Add a note')", "button:has-text('添加备注')",
+                    "button[aria-label*='Add a note']"):
+            try:
+                ab = page.locator(sel).first
+                if ab.count() and ab.is_visible(timeout=1200):
+                    ab.click(timeout=2500)
+                    time.sleep(random.uniform(0.8, 1.4))
+                    break
+            except Exception:  # noqa: BLE001, S110
+                continue
+        # 4) 备注文本框（LinkedIn 邀请备注的经典 id）
+        ta = None
+        for sel in ("textarea#custom-message", "#custom-message",
+                    "textarea[name='custom-message']", "textarea",
+                    "div[contenteditable='true'][role='textbox']"):
+            try:
+                loc = page.locator(sel).first
+                if loc.count() and loc.is_visible(timeout=1200):
+                    ta = loc
+                    break
+            except Exception:  # noqa: BLE001, S110
+                continue
+        if ta is None:
+            out["note"] = "邀请备注框未找到（弹层形态变了）"
+            return out
+        ta.click(timeout=2500)
+        time.sleep(0.3)
+        for ch in message:
+            page.keyboard.type(ch, delay=random.randint(40, 100))
+        time.sleep(random.uniform(0.5, 1.0))
+        # 5) 发送邀请
+        for sel in ("button[aria-label='Send invitation']", "button:has-text('Send invitation')",
+                    "button:has-text('发送邀请')", "button[aria-label*='Send']",
+                    "button:has-text('Send')", "button:has-text('发送')"):
+            try:
+                sb = page.locator(sel).first
+                if sb.count() and sb.is_visible(timeout=1200) and sb.is_enabled(timeout=1200):
+                    sb.click(timeout=3000)
+                    time.sleep(random.uniform(1.5, 2.5))
+                    out["sent"] = True
+                    out["note"] = "Connect 邀请+备注已发出"
+                    return out
+            except Exception:  # noqa: BLE001, S110
+                continue
+        out["note"] = "邀请备注已填但发送按钮未找到——人工在浏览器点 Send invitation"
+        return out
+    except Exception as e:  # noqa: BLE001
+        out["note"] = f"{type(e).__name__}: {str(e)[:100]}"
+        return out
+
+
 def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool = False,
-              allow_unknown_rid: bool = False) -> dict:
-    """LinkedIn 打招呼：slug/URL → 个人页 → Message 按钮 → 可选填话术 → 等发送。
+              allow_unknown_rid: bool = False, send: bool = False) -> dict:
+    """LinkedIn 打招呼：slug/URL → 个人页 → Message 按钮 → 填话术 → 发送（人工或 --send 代发）。
 
     与猎聘 greet.run_greet 同契约：ok/filled/sent/message。
+    --send（2027-01-02 用户授权）：填入校验通过后自动点发送；填不进=报错拒绝，绝不空发。
     """
     cfg = config.load_config()
     gcfg = cfg.get("greet", {})
-    # 统一寻址（2027-01-01）：语义键（姓名 公司）→ 底稿唯一命中；URL/裸 slug = 人类后门走闸门
+    # 统一寻址（2026-01-01）：语义键（姓名 公司）→ 底稿唯一命中；URL/裸 slug = 人类后门走闸门
     import re as _re
     from .linkedin import resolve_slug_by_keywords, _slug_gate
     if ref and not str(ref).startswith("http") and "/" not in str(ref) \
             and not _re.fullmatch(r"[A-Za-z0-9._%-]{3,}", str(ref)):
+        original_ref = str(ref)
         slug_resolved, cands = resolve_slug_by_keywords(str(ref))
         if not slug_resolved:
             listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in (cands or [])[:5])
             return {"ok": False, "error": f"l-greet 语义键 {ref!r} "
                     f"{'无命中' if not cands else f'命中 {len(cands)} 人不唯一：' + listing}——换「姓名 公司」组合"}
         ref = slug_resolved
-        print(f"[语义寻址] {ref!r} → {slug_resolved}", file=sys.stderr)
+        print(f"[语义寻址] {original_ref!r} → {slug_resolved}", file=sys.stderr)
     slug = parse_slug(ref)
     blocked = _slug_gate(slug, allow_unknown_rid)
     if blocked:
@@ -213,41 +303,109 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
         if not _modal_visible(page):
             return {"ok": False, "error": "对话框未弹出（可能已在聊天中或有其他弹层）", "url": page.url}
 
-        # 填自定义招呼语（contenteditable / textarea 都支持）
+        # 填自定义招呼语（contenteditable / textarea 都支持）。
+        # 2027-01-02 法本案修正：overlay 弹层渲染是异步的，一次选择器扫描会扑空——
+        # 改为 ≤8s 重试循环 + 扩充选择器（overlay 会话窗/全屏 messaging 双形态）。
         filled = False
         if message:
             human_pause(cfg)
-            try:
-                for sel in gcfg.get("message_input_selectors") or [
-                    ".msg-form__contenteditable",
-                    "div[contenteditable='true'].msg-form__contenteditable",
-                    ".msg-form textarea",
-                ]:
+            input_selectors = gcfg.get("message_input_selectors") or [
+                ".msg-form__contenteditable",
+                "div[contenteditable='true'].msg-form__contenteditable",
+                ".msg-form textarea",
+                "div[contenteditable='true'][role='textbox']",
+                ".msg-overlay-conversation-bubble div[contenteditable='true']",
+                "textarea[placeholder]",
+            ]
+            deadline_fill = time.time() + 8
+            while time.time() < deadline_fill and not filled:
+                for sel in input_selectors:
                     try:
                         ta = page.locator(sel).first
-                        if ta.count() and ta.is_visible(timeout=2000):
+                        if ta.count() and ta.is_visible(timeout=1500):
                             ta.click(timeout=3000)
                             time.sleep(0.4)
                             for ch in message:
                                 page.keyboard.type(ch, delay=random.randint(40, 120))
+                            time.sleep(0.5)
+                            # 回读校验：输入框文本至少含招呼语前 12 字（防假填）
+                            try:
+                                got = (ta.inner_text(timeout=1500) or ta.input_value(timeout=1500) or "")
+                                if message[:12].replace(" ", "") not in str(got).replace(" ", "").replace("\n", ""):
+                                    page.keyboard.press("Control+a")
+                                    page.keyboard.press("Backspace")
+                                    continue
+                            except Exception:  # noqa: BLE001, S110
+                                pass
                             filled = True
                             break
                     except Exception:  # noqa: BLE001, S112
                         continue
-            except Exception:  # noqa: BLE001, S110
-                pass
+                if not filled:
+                    time.sleep(1.0)
 
         config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
         _note_greet(cfg)  # 成功打开对话框才记账（发送与否不影响计数）
-        print(f"对话框已打开{('，招呼语已填入' if filled else '')}。请在浏览器中点击发送"
-              f"（等待 {wait_s}s，关闭对话框即视为已发送）…", flush=True)
+
+        # --send 代发（2027-01-02 用户授权）：填入校验不过=拒绝发送，绝不空发
+        if send:
+            if message and not filled:
+                # 降级通道（2027-01-02 法本案）：免费账号对非连接的站内信需 InMail（付费），
+                # Message 弹层无输入框 → 自动转 Connect 邀请+备注（免费，≤300 字）。
+                fb = _connect_note_fallback(page, cfg, message)
+                if fb.get("sent"):
+                    config.write_state_json("last_greet.json", {"ts": time.time(), "slug": slug})
+                    return {"ok": True, "platform": "linkedin", "slug": slug,
+                            "filled": True, "sent": True, "channel": "connect_note",
+                            "throttle_events": [],
+                            "message": "已走 Connect 邀请+备注代发 ✓（免费账号站内信需 InMail，"
+                                       "Connect 备注是对非连接的唯一免费触达）"}
+                return {"ok": False, "platform": "linkedin", "slug": slug, "filled": False,
+                        "sent": False, "channel": "message",
+                        "detail": fb.get("note", ""),
+                        "message": "拒绝代发：Message 输入框未找到（免费账号对非连接需 InMail），"
+                                   "Connect 备注降级也未走通——" + str(fb.get("note", ""))[:120]}
+            sent = False
+            send_note = ""
+            try:
+                human_pause(cfg)
+                for sel in ("button.msg-form__send-button[type='submit']",
+                            ".msg-form button[type='submit']",
+                            "button[aria-label*='Send']", "button[aria-label*='发送']",
+                            ".msg-overlay-conversation-bubble button[type='submit']"):
+                    try:
+                        sb = page.locator(sel).first
+                        if sb.count() and sb.is_visible(timeout=1500) and sb.is_enabled(timeout=1500):
+                            sb.click(timeout=3000)
+                            sent = True
+                            break
+                    except Exception:  # noqa: BLE001, S112
+                        continue
+                time.sleep(random.uniform(2.0, 3.5))
+                if sent and not _modal_visible(page):
+                    send_note = "（对话框已收起）"
+                elif sent:
+                    send_note = "（对话框仍在——发送后驻留属正常，人工可复核）"
+            except Exception as e:  # noqa: BLE001
+                return {"ok": False, "platform": "linkedin", "slug": slug, "filled": filled,
+                        "sent": False, "message": f"代发点击异常：{type(e).__name__}: {e}"}
+            return {
+                "ok": True, "platform": "linkedin", "slug": slug,
+                "filled": filled, "sent": sent, "throttle_events": [],
+                "message": ("已代发 ✓ " + send_note) if sent else
+                           "发送按钮未找到/不可点——人工在浏览器窗口点发送",
+            }
+
+        print(f"对话框已打开{('，招呼语已填入' if filled else '，⚠️ 招呼语未填入（选择器失配）')}。"
+              f"请在浏览器中点击发送（等待 {wait_s}s）…", flush=True)
 
         sent = False
         deadline = time.time() + wait_s
         while time.time() < deadline:
             time.sleep(2)
             if not _modal_visible(page):
-                sent = True
+                # 诚实回执（2027-01-02 修正）：对话框关闭≠内容已发——只有填入成功后的关闭才算发送
+                sent = filled
                 break
 
         throttle = linkedin_throttle_check(page)
@@ -264,5 +422,7 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
             "filled": filled,
             "sent": sent,
             "throttle_events": throttle_events,
-            "message": "已发送 ✓" if sent else "等待超时/未发送（浏览器将关闭，重新执行 hlc l-greet 再试）",
+            "message": ("已发送 ✓" if sent else
+                        ("对话框被关闭但招呼语未填入（实际发送内容未知）——用 --send 重跑或人工补发"
+                         if not filled and not sent else "等待超时/未发送（重新执行 hlc l-greet 再试）")),
         }

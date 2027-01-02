@@ -146,6 +146,7 @@ def _extract_urns_from_url(url: str) -> dict:
     urns = {}
     # 解析 URL 参数
     from urllib.parse import urlparse, parse_qs
+    import urllib.parse
     parsed = urlparse(url)
     params = parse_qs(parsed.query)
 
@@ -526,6 +527,31 @@ def _has_next_page(page, scfg: dict) -> bool:
     return False
 
 
+def _next_page_explicitly_disabled(page, scfg: dict) -> bool:
+    """「按钮存在且显式禁用」才判真末页。
+
+    2027-01-02 法本产研副总裁案实证：LinkedIn 分页 DOM 变体下 next_page_selectors 全部失配，
+    _has_next_page 误报末页（page=2 实存 10 卡）。按钮找不到 ≠ 没有下一页——只有找到按钮
+    且它 visible+disabled 才是确定的末页；找不到按钮一律交给上层「无新卡」终止条件，
+    代价是真末页多探 1 次页加载（正确性优先，页加载照常计入配额）。
+    """
+    for sel in scfg.get("next_page_selectors") or [
+        "button[aria-label='Next']",
+        "button[aria-label*='下一页']",
+        ".artdeco-pagination__button--next",
+    ]:
+        try:
+            loc = page.locator(sel)
+            if loc.count() == 0:
+                continue
+            b = loc.first
+            if b.is_visible(timeout=1500):
+                return not b.is_enabled(timeout=1500)
+        except Exception:  # noqa: BLE001, S112
+            continue
+    return False
+
+
 # ---------------------------------------------------------------- 主流程
 
 def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
@@ -671,8 +697,10 @@ def run_search(keywords: Optional[str] = None, city: Optional[str] = None,
 
         for pageno in range(1, max_pages + 1):
             if pageno > 1:
-                if not _has_next_page(page, scfg):
-                    print(f"已到末页，翻页提前结束（实际抓到 {pageno - 1} 页）", file=__import__("sys").stderr)
+                # 2027-01-02：分页按钮探测不可靠（DOM 变体失配→误报末页，法本案 page=2 实存 10 卡实证）。
+                # 只有按钮显式 disabled 才提前结束；否则直接 goto 下一页，靠「无新卡」终止。
+                if _next_page_explicitly_disabled(page, scfg):
+                    print(f"已到末页（按钮显式禁用），翻页结束（实际抓到 {pageno - 1} 页）", file=__import__("sys").stderr)
                     break
                 # 下一页走 URL page= 参数（比点按钮稳；搜索词与 facets 不变）
                 page.goto(build_people_search_url(str(keywords).strip(), geo_urn, net,
@@ -922,16 +950,177 @@ def _slug_gate(slug: str, allow_unknown: bool) -> Optional[dict]:
     }
 
 
+# ---- profile 细抓增强（2027-01-02 法本案，用户指令：Skills/Experience 可点开 + Contact info 拿邮箱）----
+
+# 白名单：只认 Skills/Experience 正身区块的 Show all 入口；「Show all posts / people you
+# may know」等导航陷阱不碰。中英界面都覆盖。（2027-01-02 唐生案实证：这些入口是跳转到
+# /details/<section>/ 子页的结构化全量列表，不是原地展开——见 _collect_section_details。）
+_SECTION_EXPAND_PAT = re.compile(
+    r"(show\s*all|显示全部)[^a-zA-Z0-9]{0,4}[\d\s项个\.、（）()]{0,12}(skills?|experiences?|技能|经验)",
+    re.IGNORECASE,
+)
+
+_SECTION_DETAIL_ROUTES = (
+    ("experience", "experiences?|经验|经历"),
+    ("skills", "skills?|技能"),
+)
+
+
+def _collect_section_details(page, profile_url: str, body_text: str):
+    """正身区块全量补抓（2027-01-02 法本案）：主页文本先收，再逐 details 子页补全拼接。
+
+    LinkedIn 的「Show all X experiences/skills」点击后路由到 /in/<slug>/details/<section>/，
+    该子页把该区块**结构化全量**直出（职位+公司+日期逐条），比主页截断列表干净；
+    但一旦跳走，主页其余区块（About/Education 等）就不在 DOM 里了——所以顺序必须是
+    主页 body 先收，再逐子页 goto 补全 append，不能边点边收。
+    3 度外 profile 无这些入口（区块整体不渲染，经宁案实证）——检测不到入口直接跳过。
+    """
+    sections: dict = {}
+    errors: dict = {}
+    try:
+        have_any = page.locator("button, a").filter(has_text=_SECTION_EXPAND_PAT).count() > 0
+    except Exception:  # noqa: BLE001, S110
+        have_any = False
+    if not have_any:
+        return body_text, 0, {"expand": {"error_type": "no_section_entry",
+                                         "note": "无 Skills/Experience 的 Show all 入口——"
+                                                 "3 度外该区块不渲染，或已全量直出"}}
+    for section, word in _SECTION_DETAIL_ROUTES:
+        try:
+            pat = re.compile(rf"(show\s*all|显示全部)[^a-zA-Z0-9]{{0,4}}"
+                             rf"[\d\s项个\.、（）()]{{0,12}}({word})", re.I)
+            if page.locator("button, a").filter(has_text=pat).count() == 0:
+                continue  # 该区块无入口：已全量直出或不可见，跳过
+        except Exception:  # noqa: BLE001, S110
+            pass
+        try:
+            page.goto(f"{profile_url}details/{section}/",
+                      wait_until="domcontentloaded", timeout=60000)
+            time.sleep(random.uniform(1.5, 3.0))
+            for _ in range(random.randint(1, 2)):
+                page.mouse.wheel(0, random.randint(300, 800))
+                time.sleep(random.uniform(0.8, 1.8))
+            cap = captcha_check(page)
+            if cap:
+                errors[section] = f"details 子页被拦截：{cap}"
+                continue
+            sections[section] = page.inner_text("body")[:30000]
+        except Exception as e:  # noqa: BLE001
+            errors[section] = f"{type(e).__name__}: {str(e)[:80]}"
+    text = body_text
+    for section, stext in sections.items():
+        text += f"\n\n==== LinkedIn details/{section}（全量） ====\n{stext}"
+    return text, len(sections), errors
+
+
+def _harvest_contact_info(page) -> dict:
+    """打开 Contact info overlay 抽联系方式（2027-01-02：邮箱=高端岗邮件触达的前提）。
+
+    只读 mailto/tel/自定义链接 + overlay 文本；读完点 Dismiss 关闭。
+    3 度外通常只有 profile URL（无邮箱）——空 emails 属正常，不报错。
+    """
+    out: dict = {"emails": [], "phones": [], "websites": [], "overlay_text": ""}
+    entry = None
+    for sel in ("a[href*='overlay/contact-info']",
+                "button[aria-label*='Contact info']",
+                "button[aria-label*='联系方式']"):
+        try:
+            loc = page.locator(sel)
+            if loc.count():
+                entry = loc.first
+                break
+        except Exception:  # noqa: BLE001, S110
+            continue
+    if entry is None:
+        out["note"] = "无 contact-info 入口（3 度外常见）"
+        return out
+    try:
+        try:
+            entry.scroll_into_view_if_needed(timeout=2000)
+        except Exception:  # noqa: BLE001, S110
+            pass
+        entry.click(timeout=3000)
+        time.sleep(random.uniform(1.5, 2.5))
+        data = page.evaluate(
+            "() => ({"
+            "emails: [...new Set(Array.from(document.querySelectorAll(\"a[href^='mailto:']\"))"
+            "  .map(a => a.textContent.trim()).filter(Boolean))],"
+            "phones: [...new Set(Array.from(document.querySelectorAll(\"a[href^='tel:']\"))"
+            "  .map(a => a.textContent.trim()).filter(Boolean))],"
+            "websites: [...new Set(Array.from(document.querySelectorAll('a.pv-contact-info__contact-link'))"
+            "  .map(a => a.textContent.trim()).filter(Boolean))].slice(0, 10)"
+            "})")
+        if isinstance(data, dict):
+            for k in ("emails", "phones", "websites"):
+                if isinstance(data.get(k), list):
+                    out[k] = data[k]
+        try:
+            overlay = page.locator("div.pv-contact-info, section.pv-contact-info")
+            if overlay.count():
+                out["overlay_text"] = overlay.first.inner_text(timeout=2000)[:2000]
+        except Exception:  # noqa: BLE001, S110
+            pass
+        # 关闭 overlay（Dismiss / 关闭），不留悬挂路由
+        for dsel in ("button[aria-label='Dismiss']", "button[aria-label='关闭']",
+                     "button[aria-label*='ismiss']", "button[aria-label*='关闭']"):
+            try:
+                d = page.locator(dsel)
+                if d.count():
+                    d.first.click(timeout=2000)
+                    break
+            except Exception:  # noqa: BLE001, S110
+                continue
+        time.sleep(random.uniform(0.8, 1.6))
+    except Exception as e:  # noqa: BLE001
+        out["note"] = f"contact-info 打开失败：{type(e).__name__}"
+    return out
+
+
+def _save_profile_raw(result: dict, slug: str) -> str:
+    """细抓成功即落盘 candidates/_raw/（同猎聘 f3df448：stdout 会被摘要管道消费）。
+
+    经 _lists_root() 走 _CANDIDATES_DIR 重定向协议（测试可指到临时目录）。
+    """
+    from urllib.parse import unquote
+    try:
+        raw_dir = _lists_root().parent / "_raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        date = datetime.now().strftime("%Y-%m-%d")
+        tag = re.sub(r"[^A-Za-z0-9._-]+", "", unquote(str(slug or "")))[:32] or "profile"
+        path = raw_dir / f"{date}_LinkedIn细抓_{tag}.json"
+        payload = dict(result)
+        payload["saved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return str(path)
+    except Exception as e:  # noqa: BLE001
+        return f"保存失败：{type(e).__name__}: {e}"
+
+
 def run_profile(ref: str, force: bool = False, allow_unknown_rid: bool = False) -> dict:
     """LinkedIn 个人页细抓（阶段一③）：读 DOM 分 section 文本，对齐猎聘 run_resume 回执。
 
     - 完整性标记（发现 7）：experience/education/skills 各区「Show more」展开；
       展开按钮仍存在 = list_incomplete，回执带 section_errors；
     - 三校验平移：非登录页 + 正文长度 >500 + url 含 slug；
-    - 产出 candidates/_raw/ 由上层批处理负责（同猎聘：hlc 只回执，落盘归批脚本）。
-    - slug 闸门（2027-01-01）：编造 slug 会静默抓错人，底稿存在时强制值核对。
+    - Contact info overlay 抽取（2027-01-02 用户指令）：邮箱/电话/网址进 contact_info 字段
+      ——高端岗触达主通道是邮件，不再只吃 body 文本；
+    - 单发成功即落盘 candidates/_raw/（2027-01-02，同猎聘 f3df448 纪律：
+      stdout 会被摘要管道消费，全文必须落盘）；
+    - slug 闸门（2027-01-01）：编造 slug 会静默抓错人，底稿存在时强制值核对；
+    - 语义寻址（2027-01-02 补齐，与 l-greet 同款）：「姓名 公司」→ 底稿唯一命中 → slug。
     """
     cfg = config.load_config()
+    # 统一寻址：语义键（姓名 公司）→ 底稿唯一命中；URL/裸 slug 走 parse_slug
+    if ref and not str(ref).startswith("http") and "/" not in str(ref) \
+            and not re.fullmatch(r"[A-Za-z0-9._%-]{3,}", str(ref)):
+        slug_resolved, cands = resolve_slug_by_keywords(str(ref))
+        if not slug_resolved:
+            listing = "; ".join(f"{c['name']}（{c['file'][:36]}）" for c in (cands or [])[:5])
+            raise ValueError(
+                f"l-profile 语义键 {ref!r} "
+                f"{'无命中' if not cands else f'命中 {len(cands)} 人不唯一：' + listing}——换「姓名 公司」组合")
+        ref = slug_resolved
+        print(f"[语义寻址] {ref!r} → {slug_resolved}", file=__import__("sys").stderr)
     slug = parse_slug(ref)
     blocked = _slug_gate(slug, allow_unknown_rid)
     if blocked:
@@ -986,32 +1175,13 @@ def run_profile(ref: str, force: bool = False, allow_unknown_rid: bool = False) 
             page.mouse.wheel(0, -random.randint(200, 600))
             time.sleep(random.uniform(1.5, 3.5))
 
-        # 「Show all / 展开全部」按钮点按（发现 7：section 懒加载；上限可配防死循环）
-        max_expand = int(cfg.get("search", {}).get("max_expand_clicks", 8))
-        expanded = 0
-        section_errors: dict = {}
-        for sel in cfg.get("search", {}).get("expand_selectors") or [
-            "button[aria-expanded='false'][aria-label*='Show all']",
-            "button[aria-expanded='false'][aria-label*='显示全部']",
-        ]:
-            try:
-                loc = page.locator(sel)
-                n = min(loc.count(), max_expand)
-                for i in range(n):
-                    try:
-                        loc.nth(i).click(timeout=2000)
-                        expanded += 1
-                        time.sleep(random.uniform(0.8, 1.8))
-                    except Exception:  # noqa: BLE001, S112
-                        continue
-            except Exception:  # noqa: BLE001, S112
-                continue
-        if expanded == 0:
-            # 没点到展开按钮不判失败——轻量主页可能全量直出；标记待人工核
-            section_errors["expand"] = {"error_type": "no_expand_button_clicked",
-                                        "note": "未点到任何 Show all——若该页应有长列表，结果可能不完整"}
+        # Contact info overlay（2027-01-02 用户指令）：邮箱=高端岗邮件触达前提，且入口只在主页面
+        contact = _harvest_contact_info(page)
 
+        # 主页文本先收（About/Education/截断的 Experience 都在这里），
+        # 再逐 details 子页补全 Skills/Experience 全量（2027-01-02，见 _collect_section_details）
         text = page.inner_text("body")
+        text, expanded, section_errors = _collect_section_details(page, url, text)
         # 三校验（猎聘平移）：非登录页 + 长度 + slug 在 URL
         is_login = "/login" in (page.url or "")
         slug_ok = slug in (page.url or "")
@@ -1028,7 +1198,7 @@ def run_profile(ref: str, force: bool = False, allow_unknown_rid: bool = False) 
             throttle_events.append({"count": throttle["count"], "statuses": throttle["statuses"],
                                     "retry_after": throttle.get("retry_after")})
             _note_throttle_backoff(cfg, throttle.get("retry_after"))
-        return {
+        result = {
             "ok": True,
             "platform": "linkedin",
             "url": page.url,
@@ -1039,6 +1209,9 @@ def run_profile(ref: str, force: bool = False, allow_unknown_rid: bool = False) 
             "text": text[:60000],
             "expanded": expanded,
             "section_errors": section_errors,
+            "contact_info": contact,
             "throttle_events": throttle_events,
             "source": "page",
         }
+        result["raw_path"] = _save_profile_raw(result, slug)
+        return result

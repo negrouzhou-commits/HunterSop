@@ -10,6 +10,7 @@
 - risk：account_restricted 双轨（发现 3）。
 """
 
+import json
 import sys
 import tempfile
 import unittest
@@ -89,9 +90,12 @@ class LinkedinUrnTest(unittest.TestCase):
         self.assertEqual(linkedin.resolve_geo_urn("102890883"), "102890883")
 
     def test_company_plain_rejected(self):
+        # 2027-01-02：夹具从「华为」换成保证无映射的名字——真实 config/hlinkedin.json
+        # 已建 华为→3014 映射（法本产研副总裁案），load_config 是 DEFAULTS⊕文件 深合并，
+        # 只清 DEFAULTS 挡不住文件侧，旧夹具会假失败。
         config.LINKEDIN_DEFAULTS["search"]["company_urns"] = {}
         with self.assertRaises(linkedin.UrnValidationError):
-            linkedin.resolve_company_urn("华为")
+            linkedin.resolve_company_urn("无映射测试公司XYZ")
 
     def test_network_tokens(self):
         self.assertEqual(linkedin.validate_network("f,s"), "F,S")
@@ -217,6 +221,71 @@ class LinkedinRiskDualTrackTest(unittest.TestCase):
             risk.guard("l-search")
         self.assertIn("任何登录都解不了", str(cm.exception))
 
+    def test_extract_urns_past_company_without_geo(self):
+        # 2027-01-02 法本案回归：pastCompany URL（无 geoUrn）曾因 urllib.parse 只在
+        # geo 分支内 import 而 NameError（自动回填 URN 学习路径全灭）。
+        url = ("https://www.linkedin.com/search/results/people/"
+               "?keywords=PDT&pastCompany=%5B%223014%22%5D")
+        urns = linkedin._extract_urns_from_url(url)
+        self.assertEqual(urns.get("past_company"), "3014")
+        self.assertNotIn("geo", urns)
+
+    def test_extract_urns_full_url(self):
+        url = ("https://www.linkedin.com/search/results/people/"
+               "?keywords=X&geoUrn=%5B%22102890883%22%5D&currentCompany=%5B%223014%22%5D")
+        urns = linkedin._extract_urns_from_url(url)
+        self.assertEqual(urns.get("geo"), "102890883")
+        self.assertEqual(urns.get("company"), "3014")
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinkedinProfileEnhanceTest(unittest.TestCase):
+    """2027-01-02 法本案：Skills/Experience 展开白名单 + contact-info + raw 落盘。"""
+
+    def test_section_expand_whitelist(self):
+        # 正身区块：点
+        for label in ("Show all skills", "Show all 15 skills", "Show all experience",
+                      "Show all 23 experiences", "显示全部 23 项技能", "显示全部（8 项经验）",
+                      "show all Skills"):
+            self.assertIsNotNone(linkedin._SECTION_EXPAND_PAT.search(label), label)
+        # 导航陷阱：绝不点（点了跳离 profile 页）
+        for label in ("Show all posts", "Show all more profiles for you",
+                      "Show all people you may know", "Show all pages you might like",
+                      "显示全部动态"):
+            self.assertIsNone(linkedin._SECTION_EXPAND_PAT.search(label), label)
+
+    def test_save_profile_raw_respects_redirect(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            old = linkedin._CANDIDATES_DIR
+            linkedin._CANDIDATES_DIR = td
+            try:
+                p = linkedin._save_profile_raw({"ok": True, "text": "x"}, "abc123def")
+                path = Path(p)
+                self.assertTrue(path.exists(), p)
+                self.assertIn("_raw", str(path))
+                self.assertTrue(path.name.startswith("2027-") or path.name[:2] == "20",
+                                path.name)
+                self.assertIn("LinkedIn细抓", path.name)
+                d = json.loads(path.read_text(encoding="utf-8"))
+                self.assertTrue(d.get("saved_at"))
+            finally:
+                linkedin._CANDIDATES_DIR = old
+
+    def test_save_profile_raw_sanitize_slug(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as td:
+            old = linkedin._CANDIDATES_DIR
+            linkedin._CANDIDATES_DIR = td
+            try:
+                p = linkedin._save_profile_raw({"ok": True}, "%E5%AE%81-%E7%BB%8F-49867b91")
+                name = Path(p).name
+                self.assertNotIn("%", name)  # 中文 slug 百分号已清洗
+                self.assertIn("49867b91", name)
+            finally:
+                linkedin._CANDIDATES_DIR = old

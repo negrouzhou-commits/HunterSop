@@ -149,10 +149,13 @@ def main(argv=None) -> int:
                             help="越过细抓节奏限制强行继续，风险自负")
     p_lprofile.add_argument("--allow-unknown-rid", action="store_true", default=False,
                             help="跳过「slug 必须在底稿中」闸门——错 slug 会静默抓错人，默认拒收")
-    p_lgreet = sub.add_parser("l-greet", help="LinkedIn 打招呼（只填不发，发送键留给人——猎聘 greet 同构）", parents=[common])
+    p_lgreet = sub.add_parser("l-greet", help="LinkedIn 打招呼（默认只填不发；--send 由 agent 代发，2027-01-02 用户授权）",
+                              parents=[common])
     p_lgreet.add_argument("ref", help="语义地址（姓名 公司）、个人页 URL 或裸 slug（人类后门）")
     p_lgreet.add_argument("--message", default=None, help="自定义招呼语（默认只开框不填）")
     p_lgreet.add_argument("--wait", type=int, default=300, help="等待人工发送的秒数")
+    p_lgreet.add_argument("--send", action="store_true", default=False,
+                          help="填入并自动点发送（2027-01-02 用户授权 agent 代发；填入校验不过=拒绝发送不空发）")
     p_lgreet.add_argument("--force", action="store_true", default=False,
                           help="越过打招呼节奏限制强行继续，风险自负")
     p_lgreet.add_argument("--allow-unknown-rid", action="store_true", default=False,
@@ -272,7 +275,8 @@ def main(argv=None) -> int:
         elif args.cmd == "l-greet":
             from . import l_greet as l_greet_mod
             _emit(l_greet_mod.run_greet(args.ref, args.message, args.wait, force=args.force,
-                                   allow_unknown_rid=getattr(args, 'allow_unknown_rid', False)), args.json)
+                                   allow_unknown_rid=getattr(args, 'allow_unknown_rid', False),
+                                   send=getattr(args, "send", False)), args.json)
         elif args.cmd == "risk":
             if args.clear:
                 _emit(risk.clear(confirm_agent_flag=getattr(args, "confirm_agent_flag", False)), args.json)
