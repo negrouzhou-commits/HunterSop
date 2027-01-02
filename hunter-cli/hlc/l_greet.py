@@ -133,6 +133,47 @@ def _modal_visible(page) -> bool:
     return False
 
 
+def _mark_button(page, js_probe: str) -> bool:
+    """在页面里按 JS 谓词给目标按钮打 data-hlc-target 标记（返回是否命中）。
+
+    2027-01-02 唐生案实证：LinkedIn 按钮的 innerText 会撞车——推荐栏「Invite XX to
+    connect」的 innerText 恰好就是 "Connect"（aria-label 才是 Invite 前缀），顶卡
+    Follow 按钮文本是 "Follow"（aria-label 是 "Follow 唐生"）。纯 CSS 选择器无论
+    子串/精确都会误中，只能 aria-label 谓词 + 文本联合判定后打标记再 locator 点按。
+    """
+    try:
+        return bool(page.evaluate(js_probe))
+    except Exception:  # noqa: BLE001, S110
+        return False
+
+
+_CONNECT_MARK_JS = """() => {
+    document.querySelectorAll('button[data-hlc-connect]').forEach(b => b.removeAttribute('data-hlc-connect'));
+    for (const b of document.querySelectorAll('button')) {
+        const al = (b.getAttribute('aria-label') || '').trim();
+        const tx = (b.innerText || '').trim();
+        if (al.startsWith('Invite')) continue;          // 推荐栏「Invite XX to connect」——文本恰是 Connect，绝不能点
+        if (al.startsWith('Connect') || /^(Connect|建立联系|加为好友)$/.test(tx)) {
+            if (b.offsetParent !== null) { b.setAttribute('data-hlc-connect', '1'); return true; }
+        }
+    }
+    return false;
+}"""
+
+_MESSAGE_MARK_JS = """() => {
+    document.querySelectorAll('button[data-hlc-msg]').forEach(b => b.removeAttribute('data-hlc-msg'));
+    for (const b of document.querySelectorAll('button')) {
+        const al = (b.getAttribute('aria-label') || '').trim();
+        const tx = (b.innerText || '').trim();
+        if (al.startsWith('Invite') || al === 'Messaging' || tx === 'Messaging') continue;  // 顶栏导航「Messaging」
+        if (al.startsWith('Message') || /^(Message|发消息|私信)$/.test(tx)) {
+            if (b.offsetParent !== null) { b.setAttribute('data-hlc-msg', '1'); return true; }
+        }
+    }
+    return false;
+}"""
+
+
 def _visible_button_inventory(page) -> list:
     """可见按钮清单（label|type|class 前 40 字）——发送失败时随回执带出，选择器自诊断。"""
     try:
@@ -164,24 +205,21 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
             time.sleep(random.uniform(0.8, 1.5))
         except Exception:  # noqa: BLE001, S110
             pass
-        # 2) 找 Connect 按钮——**只认精确/前缀匹配**（2027-01-02 险情：推荐栏「Invite XX to
-        #    connect」按钮含 connect 子串，has-text 子串匹配会给随机推荐人发邀请！）
+        # 2) 找 Connect 按钮——标记法（innerText 撞车 + Invite 陷阱，见 _mark_button 注释）
         btn = None
-        for sel in ("button[aria-label^='Connect']",          # "Connect"/"Connect 唐生" ✓，"Invite X to connect" ✗
-                    "button:text-is('Connect')",               # 纯文本精确
-                    "button:text-is('建立联系')",
-                    "button:text-is('加为好友')"):
+        if _mark_button(page, _CONNECT_MARK_JS):
             try:
-                loc = page.locator(sel).first
+                loc = page.locator("button[data-hlc-connect='1']").first
                 if loc.count() and loc.is_visible(timeout=1200):
                     btn = loc
-                    break
             except Exception:  # noqa: BLE001, S110
-                continue
+                btn = None
         if btn is None:
-            # 只有 Follow 没有 Connect = 该 profile 不接受邀请/仅关注模式 → 走邮件通道
-            out["note"] = ("页面无 Connect 按钮（只有 Follow=不接受邀请或仅关注模式）——"
-                           "该人走邮件通道，LinkedIn 站内放弃")
+            # 只有 Follow 没有 Connect：①该 profile 不接受邀请，或 ②本自动化会话被平台
+            # 降级渲染（2027-01-02 唐生案：人工浏览器同账号看得到 Connect，自动化标签页
+            # 只渲染 Follow——软风控变体页）。两种都走邮件通道兜底。
+            out["note"] = ("页面无 Connect 按钮（只有 Follow=不接受邀请，或自动化会话被降级渲染）——"
+                           "该人走邮件/人工通道，LinkedIn 站内放弃")
             return out
         btn.scroll_into_view_if_needed(timeout=1500)
         btn.click(timeout=3000)
@@ -321,17 +359,27 @@ def run_greet(ref: str, message: Optional[str], wait_s: int = 300, force: bool =
             # Connect 没走通：可能已是连接（页面上无 Connect 钮）→ 落回 Message 弹层流程
             print(f"[Connect 通道未走通] {fb.get('note', '')[:100]} → 尝试 Message 弹层", file=sys.stderr)
 
-        # 找 Message 按钮并点击
+        # 找 Message 按钮并点击——标记法优先（2027-01-02：innerText 撞车/Messaging 导航误中），
+        # config 选择器作后备兼容
         clicked = False
-        for sel in _message_button_selectors(gcfg):
+        if _mark_button(page, _MESSAGE_MARK_JS):
             try:
-                loc = page.locator(sel)
-                if loc.count() > 0 and loc.first.is_visible(timeout=2000):
-                    loc.first.click(timeout=5000)
+                loc = page.locator("button[data-hlc-msg='1']").first
+                if loc.count() and loc.is_visible(timeout=1500):
+                    loc.click(timeout=5000)
                     clicked = True
-                    break
-            except Exception:  # noqa: BLE001, S112
-                continue
+            except Exception:  # noqa: BLE001, S110
+                clicked = False
+        if not clicked:
+            for sel in _message_button_selectors(gcfg):
+                try:
+                    loc = page.locator(sel)
+                    if loc.count() > 0 and loc.first.is_visible(timeout=2000):
+                        loc.first.click(timeout=5000)
+                        clicked = True
+                        break
+                except Exception:  # noqa: BLE001, S112
+                    continue
         if not clicked:
             return {"ok": False,
                     "error": "找不到/无法点击 Message 按钮（可能该人不接受站内私信、已是连接、或按钮位置因页面版本不同——"
