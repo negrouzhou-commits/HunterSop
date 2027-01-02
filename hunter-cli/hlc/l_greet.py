@@ -371,8 +371,18 @@ def _click_bare_connect(page, attempts: int = 3) -> dict:
     for _attempt in range(attempts):
         try:
             btn = page.locator("a[componentkey^='ConnectButton']").nth(1)  # 顶卡实例（0=头部，末=隐藏）
-            btn.scroll_into_view_if_needed(timeout=2000)
-            btn.click(timeout=5000)
+            try:
+                btn.scroll_into_view_if_needed(timeout=2000)
+            except Exception:  # noqa: BLE001, S110
+                pass
+            try:
+                btn.click(timeout=5000)
+            except Exception:  # noqa: BLE001
+                # 可操作性检查超时（隐形拦截层/稳定态等不到）→ 坐标级可信点击兜底
+                box = btn.bounding_box()
+                if not box:
+                    raise
+                page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "channel": "profile_topcard", "note": f"ConnectButton 点击异常 {type(e).__name__}"}
         modal = None
