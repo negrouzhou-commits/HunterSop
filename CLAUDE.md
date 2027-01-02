@@ -109,6 +109,19 @@ python3 scripts/verify.py           # 跨平台版（Windows 原生用这个；�
 - 并行只用在**文档产出**（`candidates/` 批量解析、`岗位/` 批量建卡），这些不碰登录态。
 - 云 worker（`environment: cloud`）读不到本地 `candidates/`，别派。
 
+## LinkedIn 渠道工作流（2027-01-02 法本产研副总裁案定稿，用户两次确认）
+
+**管道**：`l-search` 搜索 → 粗筛（A/B/C 组）→ `l-profile` 细抓（含 Contact info + details 子页）→ `linkedin_raw_to_txt.py` → `profile_runner_parallel` 结构化 → match-scorer 评分 → 合池（`pd151_assemble_pool` + 闸门 + off-limits）→ **录用/初试档全部自动双触达**：定制邮件（`candidate_email.py`，无配额）+ Connect 裸邀（`hlc l-connect`，浏览器元素点击）。
+
+**触达配额账**（免费账号）：带备注邀请 **3/月**（CUSTOM_INVITE_LIMIT，一次性资源留手动）；裸邀 ~100/周；连接后站内消息无限；邮件走自有 SMTP 零平台限制。**带备注的 Connect 自动化永远不用**；**Voyager API 全冻结**（用户风控裁定，`--api-send` 旗标默认禁用仅明示指令）。
+
+**LinkedIn 按钮工程三定律**（2027-01-02 全天调试教训，已固化 `hlc/l_greet.py`）：
+1. 动作元素**不是 button 标签**（span/A/DIV）——选择器扫全元素 leaf/ownText，别只查 button；
+2. 本人顶卡 Connect 的 aria-label = **"Invite <本人名> to connect"**，与推荐栏「Invite <别人>」同款——区分只比名字，**优先用 `componentkey^='ConnectButton'` 直选**（SDUI 语义键，含 state 与 memberId）；
+3. icon+text 按钮须 **ownText 匹配**（childNodes 文本节点拼接），leaf-only 和 has-text 模糊匹配都会漏/错点。
+
+**渠道事实**：邮箱默认人人可藏（设置→可见性→邮箱），Contact info 命中率低——**猎聘交叉搜才是联系方式主源**；3 度外无 Contact info 入口、Skills/Experience 区块不渲染（details 子页可补，2 度内）；界面语言中英漂移，按钮匹配必须双语。
+
 ## hlc 风控模式（2026-12-27 实证；2026-12-30 v2 修订，见 `decision-cards/D-20261230-01.md`）
 
 **归因统一表述（2026-12-30 终审对齐，取代 12-27 单一归因）**：触发风控的是**批量机器模式与总量超限两个叠加因子**——12-27 事件以姿势组合指纹呈现（多公司+多标签+翻页），12-30 事件以总量超限呈现（34/71 次，姿势全程合规）；两层独立记账，谁超谁触发。规则：

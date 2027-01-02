@@ -99,6 +99,21 @@ hlc risk --json              # 查熔断状态；核验后 hlc risk --clear
 **筛选器**：`--city`（多选逗号分隔）、`--years`、`--edu`。
 **匹配逻辑**：`--match all`（默认 AND）/ `any`（OR）。**职位范围**：`--range all|present|past`。
 
+### LinkedIn 渠道（`--platform linkedin` / `l-*` 命令，2027-01-02 法本案定稿）
+
+```bash
+hlc l-search "PDT" --past-company 华为 --pages 3   # 人搜（公司 URN 需在 config/hlinkedin.json 建映射，如 华为=3014）
+hlc l-profile "姓名 公司"                          # 细抓（含 Contact info 邮箱 + details 子页全量，raw 自动落盘）
+hlc l-connect "姓名 公司"                          # 浏览器裸邀（不带备注，不烧 3/月 配额；componentkey 直选）
+hlc l-greet "姓名 公司" --message "..."            # Message 弹层填话术（对非连接=InMail 付费墙，基本用不上）
+```
+
+**标准管道**：搜索 → 粗筛 → 细抓 → `linkedin_raw_to_txt.py` → 结构化 → 评分 → 合池 → **录用/初试档全部双触达（定制邮件 + l-connect 裸邀）**。
+
+**配额账（免费账号）**：带备注邀请 **3/月**（留给最高价值手动）；裸邀 ~100/周；连接后消息无限；邮件（自有 SMTP）零平台限制。**API 冻结**（`--api-send` 仅用户明示）。
+
+**三条铁律（踩了一整天换来的）**：① LinkedIn 动作按钮不是 button 标签（span/A），用 `componentkey` 直选；② 本人按钮 aria-label 是 "Invite 自己 to connect"，和推荐栏同款，只比名字区分；③ 弹窗发送键是 icon+text，ownText 匹配。
+
 **搜索前强制自检**（2026-12-23 天杰经理案教训）：
 - `--pages 2~3` —— 只抓第 1 页不算跑过。默认 1 页 = 30 卡；`count_dom ≥30` 或 `hint_pages` 说「还有」必须翻页。**每多翻一页计入每日量控。**
 - `--company` —— 公司定向必须真跑多公司组合搜，不能拿「公司名 + 渠道」关键词框逐家搜。
