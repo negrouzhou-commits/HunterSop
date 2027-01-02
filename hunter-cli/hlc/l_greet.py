@@ -148,13 +148,28 @@ def _mark_button(page, js_probe: str) -> bool:
 
 
 _CONNECT_MARK_JS = """() => {
-    document.querySelectorAll('button[data-hlc-connect]').forEach(b => b.removeAttribute('data-hlc-connect'));
-    for (const b of document.querySelectorAll('button')) {
-        const al = (b.getAttribute('aria-label') || '').trim();
-        const tx = (b.innerText || '').trim();
-        if (al.startsWith('Invite')) continue;          // 推荐栏「Invite XX to connect」——文本恰是 Connect，绝不能点
-        if (al.startsWith('Connect') || /^(Connect|建立联系|加为好友)$/.test(tx)) {
-            if (b.offsetParent !== null) { b.setAttribute('data-hlc-connect', '1'); return true; }
+    // 2027-01-02 终破案（法本案全天误判根源，两条叠加）：
+    // ① Connect 动作常是非 button 元素（span/a，无 role）——必须扫 leaf 文本；
+    // ② 本人顶卡 Connect 的 aria-label 是「Invite <本人名> to connect」——与推荐栏
+    //    「Invite <别人> to connect」同款！排除逻辑必须比名字：Invite 的是本人=正主，
+    //    Invite 的是别人=推荐栏陷阱。
+    document.querySelectorAll('[data-hlc-connect]').forEach(b => b.removeAttribute('data-hlc-connect'));
+    const selfName = (document.title.split('|')[0] || '').trim();
+    for (const el of document.querySelectorAll('span, button, a, div')) {
+        if (el.children.length > 0) continue;
+        const tx = (el.textContent || '').trim();
+        const host = el.closest('button, [role="button"], a, [aria-label]') || el.parentElement || el;
+        const al = (host.getAttribute && host.getAttribute('aria-label') || '').trim();
+        let hit = false;
+        if (/^connect$/i.test(tx) || al.startsWith('Connect') || /^(建立联系|加为好友)$/.test(tx)) {
+            hit = true;
+        } else if (/^invite\\s+.+\\s+to\\s+connect$/i.test(al)) {
+            const m = al.match(/^invite\\s+(.+?)\\s+to\\s+connect$/i);
+            hit = !!(selfName && m && m[1].trim() === selfName);      // Invite 的是本人 → 正主
+        }
+        if (hit) {
+            const r = host.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) { host.setAttribute('data-hlc-connect', '1'); return true; }
         }
     }
     return false;
@@ -252,78 +267,149 @@ _MORE_MENU_CONNECT_JS = """() => {
 }"""
 
 
+_BARE_CONFIRM_MARK_JS = """(phase) => {
+    // Connect 点击后的确认动作。两阶段（2027-01-02 优先级修正：弹窗渲染是异步的，
+    // 先等「发送/Send」类出现；绝不先撞回页面残留的 Connect 叶子把弹窗点没了）：
+    //   phase 1: 弹窗「发送/发送邀请/Send/Send invitation/Send now」
+    //   phase 2: 分裂菜单直发项「Connect/建立联系」（带 Invite-self 标签校验）
+    document.querySelectorAll('[data-hlc-confirm]').forEach(b => b.removeAttribute('data-hlc-confirm'));
+    const sendPats = [/^send(\\s+invitation|\\s+now)?$/i, /^发送(邀请)?$/, /^立即发送$/];
+    const directPats = [/^connect(\\s+now)?$/i, /^建立联系$/];
+    const pats = phase === 1 ? sendPats : directPats;
+    for (const el of document.querySelectorAll('span, button, a, div')) {
+        if (el.children.length > 0) continue;
+        const tx = (el.textContent || '').trim();
+        if (!tx || tx.length > 24) continue;
+        if (!pats.some(p => p.test(tx))) continue;
+        const host = el.closest('button, [role="button"], a, [aria-label]') || el.parentElement || el;
+        const al = (host.getAttribute && host.getAttribute('aria-label') || '').trim();
+        if (host.hasAttribute('data-hlc-connect')) continue;   // 已点过的入口不重复点
+        if (/^invite\\s+.+\\s+to\\s+connect$/i.test(al)) {
+            const selfName = (document.title.split('|')[0] || '').trim();
+            const m = al.match(/^invite\\s+(.+?)\\s+to\\s+connect$/i);
+            if (!(selfName && m && m[1].trim() === selfName)) continue;
+        }
+        const r = host.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) { host.setAttribute('data-hlc-confirm', '1'); return tx; }
+    }
+    return null;
+}"""
+
+
 def _bare_send_modal(page) -> dict:
-    """邀请弹窗里的裸发送：点 Send（不加备注）。返回 {sent, note}。"""
-    for sel in ("button[aria-label='Send invitation']", "button:has-text('Send invitation')",
-                "button:has-text('发送邀请')", "button:has-text('Send now')", "button:has-text('立即发送')",
-                "button.artdeco-button--primary:has-text('Send')",
-                "button.artdeco-button--primary:has-text('发送')"):
+    """Connect 点击后的裸确认：两阶段 leaf 标记（先 Send 类后直发类）→ 坐标级可信点击。"""
+    label = None
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        label = page.evaluate(_BARE_CONFIRM_MARK_JS, 1)   # phase 1：弹窗「发送」
+        if label:
+            break
+        time.sleep(1.0)
+    if not label:
+        # phase 2：分裂菜单直发（无弹窗场景）
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            label = page.evaluate(_BARE_CONFIRM_MARK_JS, 2)
+            if label:
+                break
+            time.sleep(0.8)
+    if not label:
+        return {"sent": False, "note": "确认动作（发送/直发）未找到——弹窗未开或渲染超时",
+                "buttons": _visible_button_inventory(page)}
+    try:
+        el = page.locator("[data-hlc-confirm='1']").first
         try:
-            sb = page.locator(sel).first
-            if sb.count() and sb.is_visible(timeout=1500) and sb.is_enabled(timeout=1500):
-                sb.click(timeout=3000)
-                time.sleep(random.uniform(1.5, 2.5))
-                # 发后可能弹「Add phone number?」追问——Escape 关掉
-                try:
-                    page.keyboard.press("Escape")
-                except Exception:  # noqa: BLE001, S110
-                    pass
-                return {"sent": True, "note": "裸邀已点发送（无备注）"}
+            el.scroll_into_view_if_needed(timeout=1500)
         except Exception:  # noqa: BLE001, S110
-            continue
-    return {"sent": False, "note": "邀请弹窗的 Send 按钮未找到",
-            "buttons": _visible_button_inventory(page)}
+            pass
+        try:
+            el.click(timeout=2500)
+        except Exception:  # noqa: BLE001
+            box = el.bounding_box()
+            if not box:
+                return {"sent": False, "note": f"确认项（{label}）坐标不可得"}
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        time.sleep(random.uniform(1.5, 2.5))
+        try:
+            page.keyboard.press("Escape")  # 发后追问（手机号等）关掉
+        except Exception:  # noqa: BLE001, S110
+            pass
+        return {"sent": True, "note": f"裸邀确认已点（{label}，无备注）"}
+    except Exception as e:  # noqa: BLE001
+        return {"sent": False, "note": f"确认点击异常 {type(e).__name__}"}
 
 
-def _click_bare_connect(page) -> dict:
-    """浏览器裸邀核心：顶卡 Connect →（无则 More 菜单）→ 弹窗 Send（不 note）。
+_BARE_FLOW_JS = """(kind) => {
+    // 2027-01-02 终版（用户 componentkey 破案 + 截图验证）：
+    // 本人 ConnectButton 带 componentkey^='ConnectButton' 且为 <A>（推荐栏是 <BUTTON>+他人memberId）；
+    // 点击后弹「邀请建立联系」抽屉，裸发键 own-text = Send without note / Send / 发送。
+    const pats = kind === 'modal'
+        ? [/^add a note$/i, /^添加备注$/]
+        : [/^send without note$/i, /^send( invitation)?$/i, /^发送(邀请)?$/, /^立即发送$/];
+    const ownText = (el) => Array.from(el.childNodes).filter(n => n.nodeType === 3)
+        .map(n => n.textContent.trim()).join('');
+    let best = null;
+    for (const el of document.querySelectorAll('button, [role="button"], a, div, span')) {
+        const tx = ownText(el);
+        if (!tx || !pats.some(p => p.test(tx))) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0) continue;
+        if (kind === 'send' && (r.y < 60 || r.y > 760 || r.x < 300)) continue;  // 弹窗区
+        if (!best || (r.width * r.height) < (best.w * best.h)) best = {x: r.x, y: r.y, w: r.width, h: r.height, tx};
+    }
+    return best;
+}"""
 
-    2027-01-02 用户定稿工作流：录用/初试档触达用裸邀（不烧 3/月 备注配额），
-    浏览器元素点击、不走 API。按钮文本撞车防护同 _CONNECT_MARK_JS（Invite 前缀排除）。
+
+def _click_bare_connect(page, attempts: int = 3) -> dict:
+    """浏览器裸邀核心（终版）：componentkey 选 ConnectButton → 弹窗重试 → Send without note。
+
+    实测（2027-01-02 深夜，Shaojin 案截图级验证）：弹窗开启有随机性（SDUI 抽屉水合），
+    需重试循环；发送键 own-text 双语匹配。发完以 ConnectButton 消失复核。
     """
-    # 1) 顶卡 Connect
-    if _mark_button(page, _CONNECT_MARK_JS):
+    import random as _random
+    for _attempt in range(attempts):
         try:
-            btn = page.locator("button[data-hlc-connect='1']").first
-            if btn.count() and btn.is_visible(timeout=1500):
-                btn.click(timeout=3000)
-                time.sleep(random.uniform(1.8, 3.0))
-                modal = _bare_send_modal(page)
-                if modal.get("sent"):
-                    return {"ok": True, "channel": "profile_topcard", **modal}
-                return {"ok": False, "channel": "profile_topcard",
-                        "note": "Connect 已点但弹窗未走通：" + str(modal.get("note", ""))[:80]}
+            btn = page.locator("a[componentkey^='ConnectButton']").nth(1)  # 顶卡实例（0=头部，末=隐藏）
+            btn.scroll_into_view_if_needed(timeout=2000)
+            btn.click(timeout=5000)
         except Exception as e:  # noqa: BLE001
-            return {"ok": False, "channel": "profile_topcard", "note": f"点击异常 {type(e).__name__}"}
-    # 2) More 菜单兜底（3 度外顶卡 Follow-only，Connect 常藏 More 里）
-    mores = page.locator("button").filter(has_text="More")
-    n = min(mores.count(), 3)
-    for i in range(n):
-        try:
-            mores.nth(i).scroll_into_view_if_needed(timeout=1200)
-            mores.nth(i).click(timeout=2500)
-            time.sleep(random.uniform(1.0, 1.8))
-            hit = page.evaluate(_MORE_MENU_CONNECT_JS)
-            if hit:
-                mi = page.locator("[data-hlc-more-connect='1']").first
-                mi.click(timeout=2500)
-                time.sleep(random.uniform(1.8, 3.0))
-                modal = _bare_send_modal(page)
-                if modal.get("sent"):
-                    return {"ok": True, "channel": "profile_more_menu", "menu_item": hit, **modal}
-                return {"ok": False, "channel": "profile_more_menu",
-                        "note": "More→Connect 已点但弹窗未走通：" + str(modal.get("note", ""))[:80]}
-            page.keyboard.press("Escape")
-            time.sleep(random.uniform(0.6, 1.2))
-        except Exception:  # noqa: BLE001, S110
-            try:
-                page.keyboard.press("Escape")
-            except Exception:  # noqa: BLE001, S110
-                pass
+            return {"ok": False, "channel": "profile_topcard", "note": f"ConnectButton 点击异常 {type(e).__name__}"}
+        modal = None
+        for _ in range(6):
+            time.sleep(1.0)
+            modal = page.evaluate(_BARE_FLOW_JS, "modal")
+            if modal:
+                break
+        if not modal:
+            time.sleep(_random.uniform(1.0, 2.0))
             continue
-    return {"ok": False, "channel": "none",
-            "note": "顶卡与 More 菜单均无 Connect（已是连接/已发邀请待处理/对方不接受邀请）——"
-                    "若是已邀请状态属正常（检查 network 或下轮复跑跳过）"}
+        target = None
+        for _ in range(5):
+            target = page.evaluate(_BARE_FLOW_JS, "send")
+            if target:
+                break
+            time.sleep(0.8)
+        if not target:
+            continue
+        page.mouse.click(target["x"] + target["w"] / 2, target["y"] + target["h"] / 2)
+        time.sleep(_random.uniform(2.0, 3.5))
+        try:
+            page.keyboard.press("Escape")   # 发后追问（手机号等）关掉
+        except Exception:  # noqa: BLE001, S110
+            pass
+        # 状态复核：ConnectButton 消失 = 邀请已建立
+        try:
+            left = page.locator("a[componentkey^='ConnectButton']").count()
+        except Exception:  # noqa: BLE001, S110
+            left = 0
+        if left == 0:
+            return {"ok": True, "channel": "profile_topcard",
+                    "sent": True, "note": f"裸邀已发出并复核（{target['tx']}）✓"}
+        return {"ok": False, "channel": "profile_topcard",
+                "note": f"已点 {target['tx']} 但 ConnectButton 仍在——疑似未发出，复核后重跑"}
+    return {"ok": False, "channel": "profile_topcard",
+            "note": f"{attempts} 次尝试弹窗未开（SDUI 水合随机/会话疲劳）——稍后重跑或换时段"}
 
 
 def run_connect_bare(ref: str, force: bool = False, allow_unknown_rid: bool = False) -> dict:
@@ -408,7 +494,7 @@ def _connect_note_fallback(page, cfg: dict, message: str) -> dict:
         btn = None
         if _mark_button(page, _CONNECT_MARK_JS):
             try:
-                loc = page.locator("button[data-hlc-connect='1']").first
+                loc = page.locator("[data-hlc-connect='1']").first
                 if loc.count() and loc.is_visible(timeout=1200):
                     btn = loc
             except Exception:  # noqa: BLE001, S110
