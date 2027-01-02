@@ -61,11 +61,28 @@ class ResumePaceTest(_PaceCase):
             "date": today, "today_count": 5, "last_ts": time.time() - 5,
             "backoff_level": 0, "cooldown_until": 0,
         })
-        with patch.object(resume.time, "sleep") as slp:
+        # 2027-01-02 拟人三段混合分布：mock 随机源让 roll=0.5（正常翻阅档 50-120s），
+        # uniform 全取下界 → target=50s，elapsed≈5s → sleep ≥ 45s
+        with patch.object(resume.time, "sleep") as slp, \
+             patch("random.random", return_value=0.5), \
+             patch("random.uniform", side_effect=lambda a, b: a):
             resume._pace_before_resume(self.cfg, force=False)
         self.assertTrue(slp.called)
-        # 应该 sleep 了至少 min_iv - elapsed ≈ 25s + jitter
-        self.assertGreaterEqual(slp.call_args.args[0], 20)
+        self.assertGreaterEqual(slp.call_args.args[0], 40)
+
+    def test_humanlike_interval_fast_scan_can_be_short(self):
+        # 粗扫档（roll<0.20）允许短间隔，但 ≥ min_iv*0.6 兜底——不违反拟人设计
+        today = time.strftime("%Y-%m-%d")
+        config.write_state_json(resume.PACE_FILE, {
+            "date": today, "today_count": 5, "last_ts": time.time() - 60,
+            "backoff_level": 0, "cooldown_until": 0,
+        })
+        with patch.object(resume.time, "sleep") as slp, \
+             patch("random.random", return_value=0.05), \
+             patch("random.uniform", side_effect=lambda a, b: a):
+            resume._pace_before_resume(self.cfg, force=False)
+        # 距上次 60s > 粗扫档 target(20s) → 不 sleep
+        self.assertFalse(slp.called)
 
     def test_captcha_sets_cooldown(self):
         resume._note_resume_captcha(self.cfg)

@@ -154,14 +154,30 @@ def _pace_before_resume(cfg: dict, force: bool) -> None:
             )
         print(f"⚠️ --force 越过细抓上限：今日已 {st['today_count']}/{cap} 份，继续风险自负", file=sys.stderr)
 
-    # 3) 最小间隔（两次 resume 之间至少隔 N 秒，像人翻简历）
+    # 3) 拟人间隔（2027-01-02 改版：真人浏览节律——三段混合分布，取代固定 min_iv + 补齐小抖动）
+    #    旧版「均匀周期 + 窄抖动」是 L4 层机器特征（用户 2027-01-02 目视反馈节奏太快）；
+    #    真人翻简历无固定周期：多数正常翻阅，偶发快速粗扫，少数细读/分神，偶有离开屏幕。
+    #    无状态纯随机（无记忆性），打破周期性即可，不追求序列相关。
+    #    resume_min_interval_s 降级为「粗扫档兜底下限的锚」：min(粗扫下界, 0.6*该值)。
     last_ts = float(st.get("last_ts", 0) or 0)
-    min_iv = float(pace.get("resume_min_interval_s", 30))
-    if last_ts and now - last_ts < min_iv:
+    if last_ts:
         import random as _r
-        wait = (min_iv - (now - last_ts)) * _r.uniform(0.9, 1.5) + _r.uniform(2, 8)
-        print(f"细抓节流：距上次细抓太近，等待 {wait:.0f}s…", file=sys.stderr)
-        time.sleep(wait)
+        min_iv = float(pace.get("resume_min_interval_s", 30))
+        roll = _r.random()
+        if roll < 0.20:
+            target = _r.uniform(20, 45)      # 快速粗扫一份（20%）
+        elif roll < 0.85:
+            target = _r.uniform(50, 120)     # 正常翻阅（65%）
+        elif roll < 0.95:
+            target = _r.uniform(130, 260)    # 细读/分神（10%）
+        else:
+            target = _r.uniform(240, 420)    # 离开屏幕（5%）
+        target = max(target, min_iv * 0.6)
+        elapsed = now - last_ts
+        if elapsed < target:
+            wait = (target - elapsed) + _r.uniform(1, 6)
+            print(f"细抓节流（拟人）：本轮目标间隔 {target:.0f}s（距上次 {elapsed:.0f}s），等待 {wait:.0f}s…", file=sys.stderr)
+            time.sleep(wait)
 
 
 def _extract_rid(url: str) -> Optional[str]:
