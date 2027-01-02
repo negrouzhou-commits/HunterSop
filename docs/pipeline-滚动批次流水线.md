@@ -57,7 +57,7 @@ nohup python3 scripts/resume_batch_parallel.py <ids文件> <并发≤3> <前缀>
 
 ### 1.3 拟人间隔（2027-01-02 版，`hlc/resume.py` 已内置）
 
-四段混合分布，无状态纯随机（全局锁 `state/resume_pace.json` 的 last_ts 共享，多 worker 也过同一闸——**聚合节奏 ≈ 1/E[target] ≈ 98s/请求，不是 ×worker 数**；但多 worker 各自采样会收窄间隔方差、平滑掉长歇档，人多时留意识别度）：
+四段混合分布，无状态纯随机。⚠️ **聚合语义（2027-01-02 实测修正）**：节流闸「读 last_ts-判-睡」非原子，N 个 worker 睡醒后**并行抓取**——账号聚合节奏 ≈ E[target]/N（3 worker ≈ 33s/请求，实测 35 人/17 分钟吻合；GLM-5.4 评审此条判断正确，我初版「全局锁保证 98s/请求」的说法有误）。要维持单 worker 拟人节奏，须把间隔按 worker 数放大（3 worker 时各档 ×3）或接受聚合加速：
 
 | 档 | 概率 | 间隔 | 语义 |
 |:--|:--|:--|:--|
