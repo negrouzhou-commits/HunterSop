@@ -136,7 +136,7 @@ class BudgetGateTest(_PaceCase):
 
     def test_set_budget_validates_tier(self):
         with self.assertRaises(ValueError):
-            activity.set_budget(50)
+            activity.set_budget(35)  # 2027-01-02：50 恢复合法+150 硬顶档，被拒示例改用非档位值
         activity.set_budget(30, note="test")
         self.assertEqual(activity.budget(), 30)
 
