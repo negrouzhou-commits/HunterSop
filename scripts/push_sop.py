@@ -45,6 +45,7 @@ SOP_PATHS = [
     ".github/",
     "docs/agents/",
     "docs/WorkBuddy-使用手册.md",
+    "docs/pipeline-滚动批次流水线.md",   # 2027-01-02 法务案实证固化的细抓→评分流水线手册
     "README.md",
     "README-Hunter-Capture.md",
     "INSTALL.md",
